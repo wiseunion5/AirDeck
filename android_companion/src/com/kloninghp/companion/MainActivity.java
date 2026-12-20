@@ -131,6 +131,16 @@ public class MainActivity extends Activity {
         }
 
         txtSubtitle = findViewById(R.id.txtSubtitle);
+        TextView txtVersionBadge = findViewById(R.id.txtVersionBadge);
+        if (txtVersionBadge != null) {
+            try {
+                String vName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (vName != null && !vName.trim().isEmpty()) {
+                    txtVersionBadge.setText("v" + vName.trim());
+                }
+            } catch (Exception ignored) {
+            }
+        }
         statusPill = findViewById(R.id.statusPill);
         statusDot = findViewById(R.id.statusDot);
         txtModeBadge = findViewById(R.id.txtModeBadge);

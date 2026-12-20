@@ -5,6 +5,7 @@ Dirancang untuk koneksi USB, Wi-Fi, dan Tailscale dengan kontrol terpadu yang ri
 
 from __future__ import annotations
 
+import collections
 import ctypes
 import ctypes.wintypes
 import datetime
@@ -16,6 +17,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Dict, List, Optional, Set, Tuple
+
+APP_VERSION = "2.3"
 
 import customtkinter as ctk
 from PIL import Image
@@ -597,6 +600,8 @@ class KloningHpApp(ctk.CTk):
         self._seen_notif_ids: Optional[Dict[str, None]] = None
         self._seen_notif_hw: str = ""
         self._notif_unverified_hinted: bool = False
+        self._notif_history: collections.deque = collections.deque(maxlen=60)
+        self._notif_dialog: Optional[ctk.CTkToplevel] = None
         self._alerted_bat_high: Dict[str, bool] = {}
         self._alerted_bat_low: Dict[str, bool] = {}
         self._restarting_mirror: bool = False
@@ -1073,12 +1078,30 @@ class KloningHpApp(ctk.CTk):
         if logo_img is not None:
             ctk.CTkLabel(brand_box, text="", image=logo_img).grid(row=0, column=0, rowspan=2, padx=(0, 12))
 
+        title_row = ctk.CTkFrame(brand_box, fg_color="transparent")
+        title_row.grid(row=0, column=1, sticky="sw")
+
         ctk.CTkLabel(
-            brand_box,
+            title_row,
             text="AirDeck",
             font=self._font(17, "bold"),
             text_color=T["text_primary"],
-        ).grid(row=0, column=1, sticky="sw")
+        ).pack(side="left")
+
+        ver_badge = ctk.CTkFrame(
+            title_row,
+            corner_radius=6,
+            fg_color=T["bg_raised"],
+            border_width=1,
+            border_color=T["border"],
+        )
+        ver_badge.pack(side="left", padx=(8, 0), pady=(2, 0))
+        ctk.CTkLabel(
+            ver_badge,
+            text=f"v{APP_VERSION}",
+            font=self._font(10, "bold", mono=True),
+            text_color=T["text_muted"],
+        ).pack(padx=6, pady=1)
 
         ctk.CTkLabel(
             brand_box,
@@ -1769,7 +1792,7 @@ class KloningHpApp(ctk.CTk):
         right.grid_rowconfigure(5, weight=1)
 
         right_hdr = ctk.CTkFrame(right, fg_color="transparent")
-        right_hdr.grid(row=0, column=0, padx=14, pady=(10, 6), sticky="ew")
+        right_hdr.grid(row=0, column=0, padx=14, pady=(8, 4), sticky="ew")
         right_hdr.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -1795,7 +1818,7 @@ class KloningHpApp(ctk.CTk):
             border_width=1,
             border_color=T["border"],
         )
-        mode_bar.grid(row=1, column=0, padx=14, pady=(0, 4), sticky="ew")
+        mode_bar.grid(row=1, column=0, padx=14, pady=(0, 3), sticky="ew")
         mode_bar.grid_columnconfigure((0, 1, 2), weight=1)
 
         for col, (m_key, m_label) in enumerate(MODE_ITEMS):
@@ -1824,7 +1847,7 @@ class KloningHpApp(ctk.CTk):
             justify="left",
             wraplength=400,
         )
-        self.mode_desc_lbl.grid(row=2, column=0, padx=16, pady=(2, 6), sticky="ew")
+        self.mode_desc_lbl.grid(row=2, column=0, padx=16, pady=(1, 4), sticky="ew")
         right.bind(
             "<Configure>",
             lambda e: self.mode_desc_lbl.configure(wraplength=max(240, e.width - 40)) if e.widget is right else None,
@@ -1838,7 +1861,7 @@ class KloningHpApp(ctk.CTk):
             border_width=1,
             border_color=T["border"],
         )
-        opts.grid(row=3, column=0, padx=14, pady=(0, 8), sticky="ew")
+        opts.grid(row=3, column=0, padx=14, pady=(0, 5), sticky="ew")
         opts.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
@@ -1846,7 +1869,7 @@ class KloningHpApp(ctk.CTk):
             text="Kualitas Video",
             font=self._font(12),
             text_color=T["text_secondary"],
-        ).grid(row=0, column=0, padx=(12, 10), pady=(8, 4), sticky="w")
+        ).grid(row=0, column=0, padx=(12, 10), pady=(6, 3), sticky="w")
         init_q = QUALITY_KEY_TO_LABEL.get(self.cfg.get("quality", "auto"), QUALITY_PRESETS["auto"]["label"])
         self.quality_var = tk.StringVar(value=init_q)
         q_menu = ctk.CTkOptionMenu(
@@ -1864,7 +1887,7 @@ class KloningHpApp(ctk.CTk):
             text_color=T["text_primary"],
             command=self._on_quality_changed,
         )
-        q_menu.grid(row=0, column=1, padx=(0, 12), pady=(8, 4), sticky="ew")
+        q_menu.grid(row=0, column=1, padx=(0, 12), pady=(6, 3), sticky="ew")
         _attach_tooltip(q_menu, "Bisa diubah langsung saat HP aktif; mode Otomatis menyesuaikan kualitas ke USB/Wi-Fi & menurunkan otomatis bila patah-patah")
 
         ctk.CTkLabel(
@@ -1872,7 +1895,7 @@ class KloningHpApp(ctk.CTk):
             text="Resolusi Virtual",
             font=self._font(12),
             text_color=T["text_secondary"],
-        ).grid(row=1, column=0, padx=(12, 10), pady=3, sticky="w")
+        ).grid(row=1, column=0, padx=(12, 10), pady=2, sticky="w")
         init_vd = VDISP_KEY_TO_LABEL.get(
             self.cfg.get("virtual_display_size", "720x1600/300"),
             VIRTUAL_DISPLAY_PRESETS["720x1600/300"],
@@ -1893,19 +1916,19 @@ class KloningHpApp(ctk.CTk):
             text_color=T["text_primary"],
             command=lambda _: self._save_current_prefs(),
         )
-        self.vdisp_menu.grid(row=1, column=1, padx=(0, 12), pady=3, sticky="ew")
+        self.vdisp_menu.grid(row=1, column=1, padx=(0, 12), pady=2, sticky="ew")
 
-        # 2x2 Checkbox Grid
+        # Checkbox Grid
         checks = ctk.CTkFrame(opts, fg_color="transparent")
-        checks.grid(row=2, column=0, columnspan=2, padx=12, pady=(6, 8), sticky="ew")
+        checks.grid(row=2, column=0, columnspan=2, padx=12, pady=(3, 5), sticky="ew")
         checks.grid_columnconfigure((0, 1), weight=1)
 
         chk_kwargs = dict(
             font=self._font(11),
             text_color=T["text_primary"],
-            checkbox_width=18,
-            checkbox_height=18,
-            corner_radius=5,
+            checkbox_width=16,
+            checkbox_height=16,
+            corner_radius=4,
             border_width=1,
             border_color=T["border_strong"],
             fg_color=T["accent"],
@@ -1914,27 +1937,32 @@ class KloningHpApp(ctk.CTk):
 
         self.audio_var = tk.BooleanVar(value=bool(self.cfg.get("audio_enabled", True)))
         chk_audio = ctk.CTkCheckBox(checks, text="Audio ke PC", variable=self.audio_var, command=self._save_current_prefs, **chk_kwargs)
-        chk_audio.grid(row=0, column=0, sticky="w", pady=(0, 4))
+        chk_audio.grid(row=0, column=0, sticky="w", pady=(0, 2))
         _attach_tooltip(chk_audio, "Teruskan suara dari HP ke speaker atau headset laptop (Android 11+)")
 
         self.ontop_var = tk.BooleanVar(value=bool(self.cfg.get("always_on_top", False)))
         chk_ontop = ctk.CTkCheckBox(checks, text="Selalu di Atas", variable=self.ontop_var, command=self._save_current_prefs, **chk_kwargs)
-        chk_ontop.grid(row=0, column=1, sticky="w", pady=(0, 4))
+        chk_ontop.grid(row=0, column=1, sticky="w", pady=(0, 2))
         _attach_tooltip(chk_ontop, "Jaga jendela HP virtual tetap mengambang di atas aplikasi lain")
 
         self.poweroff_var = tk.BooleanVar(value=bool(self.cfg.get("power_off_on_close", True)))
         chk_pwroff = ctk.CTkCheckBox(checks, text="Matikan layar saat tutup", variable=self.poweroff_var, command=self._save_current_prefs, **chk_kwargs)
-        chk_pwroff.grid(row=1, column=0, sticky="w")
+        chk_pwroff.grid(row=1, column=0, sticky="w", pady=(0, 2))
         _attach_tooltip(chk_pwroff, "Kunci dan padamkan layar fisik HP saat mirroring dihentikan atau ditutup")
 
         self.notif_fwd_var = tk.BooleanVar(value=bool(self.cfg.get("forward_notifications", True)))
         chk_notif = ctk.CTkCheckBox(checks, text="Notifikasi & OTP ke PC", variable=self.notif_fwd_var, command=self._save_current_prefs, **chk_kwargs)
-        chk_notif.grid(row=1, column=1, sticky="w")
+        chk_notif.grid(row=1, column=1, sticky="w", pady=(0, 2))
         _attach_tooltip(chk_notif, "Mode super ringan: cek notifikasi & salin otomatis OTP setelah sesi terverifikasi")
+
+        self.bat_alert_var = tk.BooleanVar(value=bool(self.cfg.get("battery_alerts_enabled", True)))
+        chk_bat = ctk.CTkCheckBox(checks, text="Pengingat baterai (90% / 20%)", variable=self.bat_alert_var, command=self._save_current_prefs, **chk_kwargs)
+        chk_bat.grid(row=2, column=0, columnspan=2, sticky="w")
+        _attach_tooltip(chk_bat, "Berikan notifikasi di laptop saat baterai HP mencapai 90% (penuh) atau turun ke 20%")
 
         # Quiet Utility Tools Grid
         tools_wrap = ctk.CTkFrame(right, fg_color="transparent")
-        tools_wrap.grid(row=4, column=0, padx=14, pady=(0, 6), sticky="ew")
+        tools_wrap.grid(row=4, column=0, padx=14, pady=(0, 4), sticky="ew")
         tools_wrap.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
@@ -1942,14 +1970,14 @@ class KloningHpApp(ctk.CTk):
             text="Alat Cepat",
             font=self._font(11, "bold"),
             text_color=T["text_secondary"],
-        ).grid(row=0, column=0, pady=(0, 4), sticky="w")
+        ).grid(row=0, column=0, pady=(0, 3), sticky="w")
 
         tool_row1 = ctk.CTkFrame(tools_wrap, fg_color="transparent")
-        tool_row1.grid(row=1, column=0, pady=(0, 4), sticky="ew")
+        tool_row1.grid(row=1, column=0, pady=(0, 3), sticky="ew")
         tool_row1.grid_columnconfigure((0, 1, 2), weight=1)
 
         tool_style = dict(
-            height=30,
+            height=28,
             corner_radius=8,
             font=self._font(11),
             fg_color=T["bg_raised"],
@@ -1992,7 +2020,7 @@ class KloningHpApp(ctk.CTk):
 
         tool_row2 = ctk.CTkFrame(tools_wrap, fg_color="transparent")
         tool_row2.grid(row=2, column=0, sticky="ew")
-        tool_row2.grid_columnconfigure((0, 1), weight=1)
+        tool_row2.grid_columnconfigure((0, 1, 2), weight=1)
 
         self.btn_pin_cfg = ctk.CTkButton(
             tool_row2,
@@ -2004,6 +2032,16 @@ class KloningHpApp(ctk.CTk):
         self.btn_pin_cfg.grid(row=0, column=0, padx=(0, 4), sticky="ew")
         _attach_tooltip(self.btn_pin_cfg, "Atur atau hapus PIN terenkripsi DPAPI (verifikasi 1x per sesi)")
 
+        self.btn_notif_hist = ctk.CTkButton(
+            tool_row2,
+            text="Notif & OTP",
+            image=get_icon("bell", T["text_secondary"], size=15),
+            command=self._open_notif_history_dialog,
+            **tool_style,
+        )
+        self.btn_notif_hist.grid(row=0, column=1, padx=4, sticky="ew")
+        _attach_tooltip(self.btn_notif_hist, "Lihat riwayat notifikasi & kode OTP masuk sesi ini untuk disalin dalam 1 klik")
+
         btn_dev_opt = ctk.CTkButton(
             tool_row2,
             text="Opsi Pengembang",
@@ -2011,7 +2049,7 @@ class KloningHpApp(ctk.CTk):
             command=self._on_open_dev_options,
             **tool_style,
         )
-        btn_dev_opt.grid(row=0, column=1, padx=(4, 0), sticky="ew")
+        btn_dev_opt.grid(row=0, column=2, padx=(4, 0), sticky="ew")
         _attach_tooltip(btn_dev_opt, "Buka halaman Opsi Pengembang langsung di layar HP")
 
         self._sync_vdisp_state()
@@ -2048,7 +2086,7 @@ class KloningHpApp(ctk.CTk):
             text_color=T["cta_text"],
             command=self._on_toggle_mirror,
         )
-        self.btn_start.grid(row=6, column=0, padx=14, pady=(4, 12), sticky="ew")
+        self.btn_start.grid(row=6, column=0, padx=14, pady=(2, 10), sticky="ew")
         _attach_tooltip(self.btn_start, "Mulai atau hentikan sesi mirroring layar HP virtual (Ctrl+M)")
 
     # ------------------------------------------------------------------ Helpers
@@ -2369,6 +2407,8 @@ class KloningHpApp(ctk.CTk):
         self.cfg["always_on_top"] = bool(self.ontop_var.get())
         self.cfg["power_off_on_close"] = bool(self.poweroff_var.get())
         self.cfg["forward_notifications"] = bool(self.notif_fwd_var.get())
+        if hasattr(self, "bat_alert_var"):
+            self.cfg["battery_alerts_enabled"] = bool(self.bat_alert_var.get())
         if hasattr(self, "auto_usb_wifi_var"):
             self.cfg["auto_usb_to_wifi"] = bool(self.auto_usb_wifi_var.get())
         save_config(self.cfg)
@@ -3377,23 +3417,21 @@ class KloningHpApp(ctk.CTk):
         self._run_bg(lambda: self._log_threadsafe(self.manager.install_apk(dev.serial, apk_path)[1]))
 
     def _handle_mirror_dropped_files(self, paths: List[str]) -> None:
-        """Tangani drag-and-drop berkas dari Explorer langsung ke jendela Mirror."""
+        """Tangani drag-and-drop berkas maupun folder utuh dari Explorer langsung ke jendela Mirror."""
         self._mark_mirror_activity()
         dev = self._get_mirror_device()
         if not dev or dev.state != "device":
             self._append_log("Sambungkan HP terlebih dahulu sebelum menyeret berkas.")
             return
-        files = [p for p in paths if os.path.isfile(p)]
-        if not files:
-            if any(os.path.isdir(p) for p in paths):
-                self._append_log("Seret berkas (bukan folder) ke jendela Mirror, atau pilih berkas di Transfer File.")
+        items = [p for p in paths if os.path.isfile(p) or os.path.isdir(p)]
+        if not items:
             return
         serial = dev.serial
-        self._append_log(f"Menerima {len(files)} berkas yang diseret ke jendela Mirror...")
+        self._append_log(f"Menerima {len(items)} item yang diseret ke jendela Mirror...")
 
         def _task() -> None:
-            for fp in files:
-                if fp.lower().endswith(".apk"):
+            for fp in items:
+                if os.path.isfile(fp) and fp.lower().endswith(".apk"):
                     _, msg = self.manager.install_apk(serial, fp)
                 else:
                     _, msg = self.manager.push_file_to_phone(serial, fp, "/sdcard/Download")
@@ -3823,33 +3861,34 @@ class KloningHpApp(ctk.CTk):
 
                     self._safe_after(0, _update_ui)
 
-                    if charging and pct >= 90 and not self._alerted_bat_high.get(target_hw, False):
-                        self._alerted_bat_high[target_hw] = True
-                        try:
-                            if self._tray_icon:
-                                self._tray_icon.notify(
-                                    f"Baterai HP sudah {pct}%. Pengisi daya sudah bisa dicabut.",
-                                    "AirDeck — Baterai Hampir Penuh",
-                                )
-                        except Exception:
-                            pass
-                        self._log_threadsafe(f"Pengingat baterai: daya HP sudah {pct}%.")
-                    elif not charging or pct < 85:
-                        self._alerted_bat_high[target_hw] = False
+                    if self.cfg.get("battery_alerts_enabled", True):
+                        if charging and pct >= 90 and not self._alerted_bat_high.get(target_hw, False):
+                            self._alerted_bat_high[target_hw] = True
+                            try:
+                                if self._tray_icon:
+                                    self._tray_icon.notify(
+                                        f"Baterai HP sudah {pct}%. Pengisi daya sudah bisa dicabut.",
+                                        "AirDeck — Baterai Hampir Penuh",
+                                    )
+                            except Exception:
+                                pass
+                            self._log_threadsafe(f"Pengingat baterai: daya HP sudah {pct}%.")
+                        elif not charging or pct < 85:
+                            self._alerted_bat_high[target_hw] = False
 
-                    if not charging and pct <= 20 and not self._alerted_bat_low.get(target_hw, False):
-                        self._alerted_bat_low[target_hw] = True
-                        try:
-                            if self._tray_icon:
-                                self._tray_icon.notify(
-                                    f"Baterai HP tinggal {pct}%. Segera sambungkan pengisi daya.",
-                                    "AirDeck — Baterai HP Lemah",
-                                )
-                        except Exception:
-                            pass
-                        self._log_threadsafe(f"Pengingat baterai: daya HP tinggal {pct}%.")
-                    elif charging or pct > 25:
-                        self._alerted_bat_low[target_hw] = False
+                        if not charging and pct <= 20 and not self._alerted_bat_low.get(target_hw, False):
+                            self._alerted_bat_low[target_hw] = True
+                            try:
+                                if self._tray_icon:
+                                    self._tray_icon.notify(
+                                        f"Baterai HP tinggal {pct}%. Segera sambungkan pengisi daya.",
+                                        "AirDeck — Baterai HP Lemah",
+                                    )
+                            except Exception:
+                                pass
+                            self._log_threadsafe(f"Pengingat baterai: daya HP tinggal {pct}%.")
+                        elif charging or pct > 25:
+                            self._alerted_bat_low[target_hw] = False
             finally:
                 self._battery_poll_busy = False
 
@@ -3908,6 +3947,8 @@ class KloningHpApp(ctk.CTk):
                     if not title and not text:
                         continue
                     otp = extract_otp_code(title, text)
+                    ts_str = datetime.datetime.now().strftime("%H:%M:%S")
+                    self._notif_history.appendleft((ts_str, app_label, title, text, otp))
                     if otp:
                         self._safe_after(0, lambda code=otp: self._copy_to_windows_clipboard(code))
                     header = f"{app_label}: {title}" if title else app_label
@@ -3920,10 +3961,163 @@ class KloningHpApp(ctk.CTk):
                     except Exception:
                         pass
                     self._log_threadsafe(f"[{app_label}] {title}: {body}")
+                if new_items:
+                    self._safe_after(0, self._refresh_open_notif_dialog)
             finally:
                 self._notif_poll_busy = False
 
         self._run_bg(_task)
+
+    def _refresh_open_notif_dialog(self) -> None:
+        if self._notif_dialog is not None and self._notif_dialog.winfo_exists():
+            render_fn = getattr(self._notif_dialog, "_airdeck_render", None)
+            if callable(render_fn):
+                try:
+                    render_fn()
+                except Exception:
+                    pass
+
+    def _open_notif_history_dialog(self) -> None:
+        """Tampilkan riwayat notifikasi & kode OTP masuk sesi ini dengan tombol salin 1 klik."""
+        if self._notif_dialog is not None and self._notif_dialog.winfo_exists():
+            self._notif_dialog.lift()
+            self._notif_dialog.focus_force()
+            self._refresh_open_notif_dialog()
+            return
+
+        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
+        dlg = ctk.CTkToplevel(parent)
+        self._style_dialog(dlg, "Riwayat Notifikasi & OTP", "480x460", resizable=True)
+        dlg.minsize(400, 360)
+        dlg.transient(parent)
+        self._notif_dialog = dlg
+
+        top = ctk.CTkFrame(dlg, fg_color="transparent")
+        top.pack(fill="x", padx=14, pady=(12, 6))
+        top.grid_columnconfigure(0, weight=1)
+
+        info_lbl = ctk.CTkLabel(
+            top,
+            text="Riwayat notifikasi & kode OTP pada sesi ini (0 beban tambahan ke HP)",
+            font=self._font(11),
+            text_color=T["text_secondary"],
+            anchor="w",
+        )
+        info_lbl.grid(row=0, column=0, sticky="w")
+
+        def _clear_hist() -> None:
+            self._notif_history.clear()
+            _render()
+
+        ctk.CTkButton(
+            top,
+            text="Bersihkan",
+            width=82,
+            height=26,
+            corner_radius=7,
+            font=self._font(11),
+            fg_color=T["bg_raised"],
+            hover_color=T["danger_subtle"],
+            border_width=1,
+            border_color=T["border"],
+            text_color=T["text_secondary"],
+            command=_clear_hist,
+        ).grid(row=0, column=1, sticky="e")
+
+        scroll = ctk.CTkScrollableFrame(
+            dlg,
+            corner_radius=10,
+            fg_color=T["bg_surface"],
+            border_width=1,
+            border_color=T["border"],
+        )
+        scroll.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+
+        def _copy_entry(val: str, btn: ctk.CTkButton, orig_txt: str) -> None:
+            self._copy_to_windows_clipboard(val)
+            self._append_log(f"Disalin ke clipboard: {val}")
+            if btn.winfo_exists():
+                btn.configure(text="Tersalin!", fg_color=T["success_bg"], text_color=T["success"])
+                self._safe_after(
+                    1500,
+                    lambda b=btn, t=orig_txt: b.configure(text=t, fg_color=T["accent"], text_color="#FFFFFF")
+                    if b.winfo_exists()
+                    else None,
+                )
+
+        def _render() -> None:
+            if not dlg.winfo_exists():
+                return
+            for child in scroll.winfo_children():
+                child.destroy()
+            items = list(self._notif_history)
+            if not items:
+                hint = (
+                    "Belum ada notifikasi atau OTP yang masuk pada sesi ini."
+                    if win_security.is_session_verified()
+                    else "Verifikasi sesi 1x lewat tombol PIN Sesi atau Unlock agar notifikasi & OTP mulai tercatat."
+                )
+                ctk.CTkLabel(
+                    scroll,
+                    text=hint,
+                    font=self._font(12),
+                    text_color=T["text_muted"],
+                    wraplength=360,
+                    justify="center",
+                ).pack(pady=36)
+                return
+
+            for ts_str, app_label, title, text, otp in items:
+                card = ctk.CTkFrame(
+                    scroll,
+                    fg_color=T["bg_raised"],
+                    corner_radius=9,
+                    border_width=1,
+                    border_color=T["accent"] if otp else T["border"],
+                )
+                card.pack(fill="x", pady=4, padx=2)
+                card.grid_columnconfigure(0, weight=1)
+
+                hdr = f"{app_label}  •  {ts_str}" + (f"  •  OTP {otp}" if otp else "")
+                ctk.CTkLabel(
+                    card,
+                    text=hdr,
+                    font=self._font(11, "bold", mono=bool(otp)),
+                    text_color=T["success"] if otp else T["accent_text"],
+                    anchor="w",
+                ).grid(row=0, column=0, padx=(10, 6), pady=(7, 1), sticky="ew")
+
+                msg_txt = f"{title} — {text}" if (title and text) else (title or text)
+                ctk.CTkLabel(
+                    card,
+                    text=msg_txt[:220],
+                    font=self._font(11),
+                    text_color=T["text_primary"],
+                    anchor="w",
+                    justify="left",
+                    wraplength=320,
+                ).grid(row=1, column=0, padx=(10, 6), pady=(0, 8), sticky="ew")
+
+                copy_val = otp if otp else msg_txt
+                copy_lbl = f"Salin {otp}" if otp else "Salin"
+                b_cp = ctk.CTkButton(
+                    card,
+                    text=copy_lbl,
+                    width=92 if otp else 64,
+                    height=28,
+                    corner_radius=7,
+                    font=self._font(11, "bold"),
+                    fg_color=T["accent"] if otp else T["bg_inset"],
+                    hover_color=T["accent_hover"] if otp else T["bg_hover"],
+                    border_width=0 if otp else 1,
+                    border_color=T["border"],
+                    text_color="#FFFFFF" if otp else T["text_primary"],
+                )
+                b_cp.configure(command=lambda v=copy_val, b=b_cp, t=copy_lbl: _copy_entry(v, b, t))
+                b_cp.grid(row=0, column=1, rowspan=2, padx=(4, 10), pady=8, sticky="e")
+
+        dlg._airdeck_render = _render  # type: ignore[attr-defined]
+        _render()
 
     def _cancel_mirror_refits(self) -> None:
         for aid in self._refit_after_ids:
@@ -4638,18 +4832,47 @@ class KloningHpApp(ctk.CTk):
             fg_color=T["bg_input"],
             border_color=T["border_strong"],
             font=self._font(12),
-            placeholder_text="Cari nama berkas di folder ini (atau seret file dari Explorer ke jendela ini)",
+            placeholder_text="Cari nama berkas di folder ini (atau seret berkas/folder dari Explorer ke sini)",
         )
         search_entry.pack(fill="x", padx=14, pady=(0, 6))
 
+        status_row = ctk.CTkFrame(dlg, fg_color="transparent")
+        status_row.pack(fill="x", padx=16, pady=(0, 6))
+        status_row.grid_columnconfigure(0, weight=1)
+
         status_lbl = ctk.CTkLabel(
-            dlg,
+            status_row,
             text="Memuat isi folder HP...",
             font=self._font(11),
             text_color=T["text_muted"],
             anchor="w",
         )
-        status_lbl.pack(fill="x", padx=16, pady=(0, 6))
+        status_lbl.grid(row=0, column=0, sticky="ew")
+
+        last_pulled_file: List[Optional[str]] = [None]
+
+        def _open_last_pulled() -> None:
+            fp = last_pulled_file[0]
+            if fp and os.path.exists(fp):
+                try:
+                    os.startfile(fp)
+                except Exception as exc:
+                    self._append_log(f"Gagal membuka berkas: {exc}")
+
+        btn_open_pulled = ctk.CTkButton(
+            status_row,
+            text="Buka File",
+            image=get_icon("file", "#FFFFFF", size=12),
+            compound="left",
+            width=86,
+            height=24,
+            corner_radius=6,
+            font=self._font(11, "bold"),
+            fg_color=T["accent"],
+            hover_color=T["accent_hover"],
+            text_color="#FFFFFF",
+            command=_open_last_pulled,
+        )
 
         scroll = ctk.CTkScrollableFrame(
             dlg,
@@ -4864,6 +5087,8 @@ class KloningHpApp(ctk.CTk):
             if transfer_busy[0] or not remote_paths:
                 return
             transfer_busy[0] = True
+            last_pulled_file[0] = None
+            btn_open_pulled.grid_forget()
             _update_multi_pull_btn()
             if trigger_btn and trigger_btn.winfo_exists():
                 trigger_btn.configure(state="disabled", text="...")
@@ -4873,17 +5098,20 @@ class KloningHpApp(ctk.CTk):
                 ok_count = 0
                 total = len(remote_paths)
                 last_msg = ""
+                last_saved: Optional[str] = None
                 for idx, rp in enumerate(remote_paths, 1):
                     fname = rp.split("/")[-1]
                     self._safe_after(
                         0,
                         lambda i=idx, t=total, f=fname: status_lbl.configure(text=f"Mengambil ({i}/{t}): {f}...") if dlg.winfo_exists() else None,
                     )
-                    ok, msg, _ = self.manager.pull_file_from_phone(live_ser, rp)
+                    ok, msg, saved_p = self.manager.pull_file_from_phone(live_ser, rp)
                     self._log_threadsafe(msg)
                     last_msg = msg
                     if ok:
                         ok_count += 1
+                        if saved_p:
+                            last_saved = saved_p
 
                 def _finish() -> None:
                     transfer_busy[0] = False
@@ -4897,20 +5125,21 @@ class KloningHpApp(ctk.CTk):
                         _render_filtered()
                     summary = last_msg if total == 1 else f"{ok_count}/{total} berkas berhasil diambil ke folder downloads"
                     status_lbl.configure(text=summary)
+                    if ok_count > 0 and last_saved and os.path.exists(last_saved):
+                        last_pulled_file[0] = last_saved
+                        btn_open_pulled.grid(row=0, column=1, padx=(8, 0), sticky="e")
 
                 self._safe_after(0, _finish)
 
             self._run_bg(_task)
 
         def _push_path_list(files: List[str]) -> None:
-            clean_files = [f for f in files if os.path.isfile(f)]
-            if not clean_files:
-                if any(os.path.isdir(f) for f in files) and dlg.winfo_exists():
-                    status_lbl.configure(text="Seret berkas (bukan folder) untuk dikirim ke HP.")
-                return
-            if transfer_busy[0]:
+            clean_items = [f for f in files if os.path.isfile(f) or os.path.isdir(f)]
+            if not clean_items or transfer_busy[0]:
                 return
             transfer_busy[0] = True
+            last_pulled_file[0] = None
+            btn_open_pulled.grid_forget()
             dest = current_dir[0]
             live_ser = self._resolve_live_serial(target_hw, fallback_serial)
             btn_push.configure(state="disabled")
@@ -4918,9 +5147,9 @@ class KloningHpApp(ctk.CTk):
 
             def _task() -> None:
                 ok_count = 0
-                total = len(clean_files)
-                for idx, fp in enumerate(clean_files, 1):
-                    fname = os.path.basename(fp)
+                total = len(clean_items)
+                for idx, fp in enumerate(clean_items, 1):
+                    fname = os.path.basename(fp.rstrip("\\/")) or fp
                     self._safe_after(
                         0,
                         lambda i=idx, t=total, f=fname: status_lbl.configure(text=f"Mengirim ({i}/{t}): {f}...") if dlg.winfo_exists() else None,
@@ -4935,7 +5164,7 @@ class KloningHpApp(ctk.CTk):
                     if not dlg.winfo_exists():
                         return
                     btn_push.configure(state="normal")
-                    summary = f"{ok_count}/{total} berkas terkirim ke {dest}"
+                    summary = f"{ok_count}/{total} item terkirim ke {dest}"
                     if current_dir[0] == dest:
                         _load_dir(dest, post_status=summary)
                     else:

@@ -1,26 +1,36 @@
-﻿# AirDeck — Virtual Android Controller (Windows + Android)
+﻿# AirDeck: Virtual Android Controller (Windows + Android)
+
+[![AirDeck CI](https://github.com/wiseunion5/AirDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/wiseunion5/AirDeck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Platform: Windows 10/11 & Android 8+](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Android%208%2B-1E293B)
 
 **AirDeck** adalah aplikasi desktop Windows (`Python / CustomTkinter`) dan aplikasi pendamping Android (`Java / XML`, tanpa Gradle) untuk menampilkan dan mengoperasikan HP Android langsung dari laptop atau PC lewat **USB**, **Wi-Fi lokal**, dan **Tailscale** (beda Wi-Fi atau jaringan seluler 4G/5G).
 
 Dirancang agar **sangat ringan di HP** (pemantauan jaringan 0% CPU HP lewat kernel Windows dan polling notifikasi 2 tahap berbasis `cmd notification list`), aman untuk pemakaian harian, dan siap mendukung multi-HP.
 
+![Tampilan AirDeck v2.3 di Windows](docs/preview_pc.png)
+
+> **Ingin langsung pakai tanpa repot pasang Python?** Unduh paket siap pakai (`AirDeck_Release.zip` dan `AirDeck.apk`) di halaman [**GitHub Releases**](https://github.com/wiseunion5/AirDeck/releases).
+
 ---
 
 ## Daftar Isi
-1. [Fitur Lengkap](#fitur-lengkap)
+1. [Fitur Lengkap (v2.3)](#fitur-lengkap-v23)
 2. [Persyaratan Sistem & Alat yang Dibutuhkan](#persyaratan-sistem--alat-yang-dibutuhkan)
 3. [Struktur Proyek & Penjelasan File](#struktur-proyek--penjelasan-file)
 4. [Cara Menjalankan dari Source Code (PC Windows)](#cara-menjalankan-dari-source-code-pc-windows)
 5. [Cara Build Aplikasi Standalone (`AirDeck.exe` & `AirDeck.apk`)](#cara-build-aplikasi-standalone-airdeckexe--airdeckapk)
-6. [Persiapan & Cara Koneksi di HP Android](#persiapan--cara-koneksi-di-hp-android)
-7. [Pintasan Keyboard (Hotkeys)](#pintasan-keyboard-hotkeys)
-8. [Keamanan & Privasi](#keamanan--privasi)
-9. [Pemecahan Masalah (Troubleshooting)](#pemecahan-masalah-troubleshooting)
-10. [Catatan Khusus Pengguna iPhone (iOS)](#catatan-khusus-pengguna-iphone-ios)
+6. [Menjalankan Pengujian (Unit Tests)](#menjalankan-pengujian-unit-tests)
+7. [Persiapan & Cara Koneksi di HP Android](#persiapan--cara-koneksi-di-hp-android)
+8. [Pintasan Keyboard (Hotkeys)](#pintasan-keyboard-hotkeys)
+9. [Keamanan & Privasi](#keamanan--privasi)
+10. [Pemecahan Masalah (Troubleshooting)](#pemecahan-masalah-troubleshooting)
+11. [Catatan Khusus Pengguna iPhone (iOS)](#catatan-khusus-pengguna-iphone-ios)
+12. [Lisensi](#lisensi)
 
 ---
 
-## Fitur Lengkap
+## Fitur Lengkap (v2.3)
 
 ### 1. Tiga Mode Tampilan
 - **Mode Layar Mati (`Layar Mati`)**: layar fisik HP langsung dipadamkan sejak awal sesi untuk privasi dan hemat baterai. Tombol nyalakan layar fisik disembunyikan dan diblokir otomatis selama mode ini aktif, diganti tombol **Padam** untuk memastikan panel tetap gelap.
@@ -29,10 +39,10 @@ Dirancang agar **sangat ringan di HP** (pemantauan jaringan 0% CPU HP lewat kern
 
 ### 2. Kualitas Video Otomatis (Adaptif) & Ubah Langsung
 - Tersedia 4 tingkat kualitas:
-  - **HD Tajam** (`1600p / 8 Mbps / 60 fps`) — otomatis dipilih saat memakai kabel **USB**.
-  - **Seimbang** (`1024p / 4 Mbps / 60 fps`) — target stabil otomatis untuk **Wi-Fi lokal** dan **Tailscale** kencang (ditahan agar tidak bolak-balik restart ke HD Tajam).
-  - **Hemat** (`720p / 2 Mbps / 30 fps`) — otomatis turun jika jaringan melambat nyata.
-  - **Ultra Stabil** (`640p / 1 Mbps / 24 fps`) — menjaga aplikasi tetap responsif saat koneksi lemah.
+  - **HD Tajam** (`1600p / 8 Mbps / 60 fps`): otomatis dipilih saat memakai kabel **USB**.
+  - **Seimbang** (`1024p / 4 Mbps / 60 fps`): target stabil otomatis untuk **Wi-Fi lokal** dan **Tailscale** kencang (ditahan agar tidak bolak-balik restart ke HD Tajam).
+  - **Hemat** (`720p / 2 Mbps / 30 fps`): otomatis turun jika jaringan melambat nyata.
+  - **Ultra Stabil** (`640p / 1 Mbps / 24 fps`): menjaga aplikasi tetap responsif saat koneksi lemah.
 - **0% Beban CPU HP**: pengukuran latensi (RTT & jitter) memakai ICMP ping kernel Windows (`iphlpapi.IcmpSendEcho`), bukan proses di HP.
 - **Jeda Otomatis Saat Diam**: jika jendela mirror sedang tidak digunakan lebih dari 15 detik, pencatatan kestabilan otomatis dijeda agar kondisi diam tidak disangka jaringan membaik.
 - **Ubah Kualitas Langsung**: mengganti dropdown kualitas saat mirror aktif langsung diterapkan tanpa menutup jendela dan tanpa mengunci layar HP (ditunda otomatis bila sedang merekam layar).
@@ -49,13 +59,14 @@ Dirancang agar **sangat ringan di HP** (pemantauan jaringan 0% CPU HP lewat kern
 - Judul jendela mirror menampilkan merek & model HP, jalur aktif, kualitas, latensi, serta timer rekaman `[REC mm:ss]`, lengkap dengan ikon taskbar khusus sesuai merek HP.
 
 ### 5. Produktivitas & Kendali Cepat
-- **Drag-and-Drop Native Windows**: seret berkas dari Windows Explorer langsung ke jendela Mirror atau dialog Transfer File (berkas `.apk` otomatis dipasang ke HP, berkas lain dikirim ke `/sdcard/Download`).
-- **Transfer File Lengkap**: menampilkan ukuran & tanggal berkas, navigasi folder (termasuk symlink `/sdcard/`), pencarian cepat, pilih banyak file sekaligus untuk diambil ke PC, buat folder baru, dan hapus berkas dengan proteksi folder sistem.
-- **Notifikasi & Auto-Copy OTP Ringan**: polling 2 tahap berbasis `cmd notification list` (~80 ms) dengan interval adaptif (8 detik saat aktif, 15 detik saat di tray) dan ekstraksi OTP berbasis batas kata (mendukung format `123-456`, menyaring nomor telepon dan nominal Rupiah).
+- **Drag-and-Drop Berkas & Folder Utuh**: seret satu atau banyak berkas maupun **folder utuh** dari Windows Explorer langsung ke jendela Mirror atau dialog Transfer File (berkas `.apk` otomatis dipasang ke HP, berkas/folder lain dikirim ke `/sdcard/Download` atau folder tujuan aktif).
+- **Transfer File Lengkap + Buka File Langsung**: menampilkan ukuran & tanggal berkas, navigasi folder (termasuk symlink `/sdcard/`), pencarian cepat, pilih banyak file sekaligus untuk diambil ke PC, tombol **Buka File** langsung setelah proses ambil selesai, buat folder baru, dan hapus berkas dengan proteksi folder sistem.
+- **Notifikasi, Auto-Copy OTP & Panel Riwayat (`Notif & OTP`)**: polling 2 tahap berbasis `cmd notification list` (~80 ms) dengan interval adaptif (8 detik saat aktif, 15 detik saat di tray), ekstraksi OTP berbasis batas kata (mendukung format `123-456`, menyaring nomor telepon dan nominal Rupiah), serta panel **Notif & OTP** untuk melihat riwayat masuk sesi ini dan menyalin kode OTP/pesan dalam 1 klik.
+- **Pengingat Baterai Opsional**: opsi **Pengingat baterai (90% / 20%)** langsung di layar utama untuk menyalakan atau mematikan notifikasi pengisian penuh/baterai rendah di laptop.
 - **Alat Cepat Lainnya**: Rekam layar + audio HP ke `.mp4`, Tangkapan layar ke `.png`, Tempel clipboard PC ke HP, Buka URL dari PC langsung di browser HP, Daftar Aplikasi HP, kontrol Volume/Mute/Navigasi/Status Bar, Profil Multi-HP, System Tray, dan **Auto-start Windows (`--tray`)**.
 
-### 6. Companion Android v2.2 (`android_companion/`)
-- Ringan, tanpa layanan latar belakang yang menguras baterai, dibangun dengan Java murni + XML (tanpa Gradle bloat).
+### 6. Companion Android v2.3 (`android_companion/`)
+- Ringan, tanpa layanan latar belakang yang menguras baterai, dibangun dengan Java murni + XML (tanpa Gradle bloat), dilengkapi badge versi dinamis `v2.3` di bilah atas.
 - Menampilkan status **Opsi Pengembang** (*Siap Mirror ke PC* vs *Mode Aman M-Banking*), status **USB Debugging**, status **Port 5555 / Wireless Debugging** (deteksi TCP loopback `127.0.0.1:5555` di thread latar agar akurat di Android 10–15), baterai, dan **DNS Pribadi**.
 - Deteksi IP **Wi-Fi lokal** dan **Tailscale VPN** secara akurat via `ConnectivityManager` (`TRANSPORT_VPN` vs `TRANSPORT_WIFI`, tidak terkecoh CGNAT operator seluler), dengan tombol **Salin** dan **Bagikan IP**.
 - **Quick Settings Tile "AirDeck"** pasif di panel atas Android (mendukung `unlockAndRun` dan Android 14+ `PendingIntent`).
@@ -99,7 +110,7 @@ AirDeck/
 ├── app.py                     # Aplikasi utama desktop PC (UI CustomTkinter, Mirror, Rail, Dialog, Tray)
 ├── adb_manager.py             # Engine backend ADB & scrcpy (koneksi, adaptif, OTP, file transfer, VD)
 ├── ui_icons.py                # Generator 47 ikon vektor line-art (4x supersampled HiDPI, tanpa file eksternal)
-├── win_drop.py                # Drag-and-drop berkas native Windows (ComCtl32 SetWindowSubclass + UIPI)
+├── win_drop.py                # Drag-and-drop berkas & folder native Windows (ComCtl32 SetWindowSubclass)
 ├── win_security.py            # Enkripsi Windows DPAPI, sesi volatile per-boot, Windows Hello, Auto-start
 ├── brand_icons.py             # Generator ikon taskbar otomatis berdasarkan merek HP (Samsung, Xiaomi, dll.)
 ├── make_icon.py               # Skrip pembuat ikon aplikasi assets/airdeck.ico & assets/airdeck.png
@@ -108,16 +119,23 @@ AirDeck/
 ├── assets/
 │   ├── airdeck.ico            # Ikon Windows aplikasi AirDeck
 │   └── airdeck.png            # Logo PNG aplikasi AirDeck
-├── android_companion/         # Source code aplikasi pendamping Android v2.2
+├── docs/
+│   └── preview_pc.png         # Tangkapan layar pratinjau aplikasi desktop AirDeck v2.3
+├── tests/
+│   └── test_core.py           # Unit test lintas platform (Windows & Linux CI) untuk logika inti AirDeck
+├── .github/workflows/
+│   └── ci.yml                 # Alur GitHub Actions CI (compile check + unit test otomatis tiap push/PR)
+├── android_companion/         # Source code aplikasi pendamping Android v2.3
 │   ├── AndroidManifest.xml    # Manifest izin, MainActivity, dan AirDeckTileService
 │   ├── build_apk.ps1          # Skrip PowerShell compile, dex (d8), zipalign, dan sign APK
 │   ├── src/com/kloninghp/companion/
 │   │   ├── MainActivity.java        # Layar utama status debug, deteksi IP Wi-Fi/Tailscale, port 5555, DNS
 │   │   └── AirDeckTileService.java  # Quick Settings Tile pasif di panel atas Android
-│   └── res/                   # Layout activity_main.xml, 21 vector/ripple drawable, ikon mipmap
+│   └── res/                   # Layout activity_main.xml, 22 vector/ripple drawable, ikon mipmap
 ├── installer_scripts/
 │   ├── 01_Install_AirDeck_PC.bat    # Installer PC (salin ke %LOCALAPPDATA%\AirDeck + pintasan)
 │   └── 02_Uninstall_AirDeck_PC.bat  # Uninstaller bersih (tutup proses + hapus Auto-start & pintasan)
+├── LICENSE                    # Lisensi MIT
 ├── .gitignore                 # Mengecualikan config pribadi, keystore, .venv, media, dan biner hasil build
 ├── .gitattributes             # Normalisasi akhir baris (CRLF untuk .bat, LF untuk source code)
 └── README.md                  # Dokumentasi lengkap proyek
@@ -154,11 +172,21 @@ AirDeck/
 ```
 Hasil biner akan keluar di `dist\AirDeck.exe`. Untuk distribusi portable, letakkan `AirDeck.exe` bersama folder `tools\` (`adb.exe`, `scrcpy.exe`, `scrcpy-server`, dan seluruh DLL bawaan `scrcpy`) dan skrip di `installer_scripts\`.
 
-### 2. Build `AirDeck.apk` (Android Companion v2.2)
+### 2. Build `AirDeck.apk` (Android Companion v2.3)
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\android_companion\build_apk.ps1
 ```
 Skrip otomatis mengompilasi resource (`aapt2`), Java (`javac`), DEX (`d8 --min-api 26 --release`), `zipalign`, membuat debug keystore lokal jika belum ada, lalu menandatangani dan memverifikasi `android_companion\AirDeck.apk`.
+
+---
+
+## Menjalankan Pengujian (Unit Tests)
+
+Jalankan rangkaian unit test lintas platform tanpa memerlukan perangkat ADB:
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+Pengujian ini juga dijalankan otomatis di GitHub Actions (`.github/workflows/ci.yml`) pada `ubuntu-latest` dan `windows-latest` di setiap push atau Pull Request ke branch `main`.
 
 ---
 
@@ -217,3 +245,9 @@ AirDeck memanfaatkan protokol **ADB (Android Debug Bridge)** dan **scrcpy**, seh
 Alternatif resmi bagi pengguna iPhone:
 - **Tampilkan layar iPhone di Windows (tanpa kendali klik)**: gunakan penerima protokol **AirPlay** seperti [UxPlay](https://github.com/FDH2/UxPlay) (open-source).
 - **Mirroring + kontrol penuh iPhone dari laptop**: tersedia resmi dari Apple melalui fitur **iPhone Mirroring** di **macOS Sequoia (15+)**.
+
+---
+
+## Lisensi
+
+Dirilis di bawah [**MIT License**](LICENSE). Bebas digunakan, dimodifikasi, dan dibagikan kembali dengan tetap mencantumkan pemberitahuan lisensi.

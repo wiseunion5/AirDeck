@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import collections
 import ctypes
-import ctypes.wintypes
 import glob
 import json
 import os
@@ -29,6 +28,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 _CONFIG_LOCK = threading.Lock()
 
 if sys.platform == "win32":
+    import ctypes.wintypes
+
     _user32_adb = ctypes.WinDLL("user32", use_last_error=True)
     _user32_adb.PostMessageW.argtypes = [
         ctypes.wintypes.HWND,
@@ -116,6 +117,7 @@ DEFAULT_CONFIG = {
     "always_on_top": False,
     "power_off_on_close": True,
     "forward_notifications": True,
+    "battery_alerts_enabled": True,
     "auto_usb_to_wifi": True,
     "encrypted_pin": "",
     "saved_devices": [],

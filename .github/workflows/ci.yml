@@ -1,0 +1,36 @@
+name: AirDeck CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install Pillow customtkinter
+
+      - name: Compile-check all Python modules
+        run: python -m py_compile app.py adb_manager.py brand_icons.py ui_icons.py win_drop.py win_security.py make_icon.py tests/test_core.py
+
+      - name: Run portable core unit tests
+        run: python -m unittest discover -s tests -v
