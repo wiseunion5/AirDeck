@@ -446,6 +446,8 @@ class AdbScrcpyManager:
         self._android_ver_cache: dict = {}
         self._notif_known_keys: dict = {}
         self._notif_use_cmd_list: Dict[str, bool] = {}
+        self._notif_dyn_cursor: Dict[str, int] = {}
+        self.write_scrcpy_log: bool = True
         self._stream_lag_events: int = 0
         self._lag_lock = threading.Lock()
 
@@ -725,8 +727,8 @@ class AdbScrcpyManager:
             if ok:
                 return True, f"Auto-connect berhasil lewat Tailscale: {tailscale_addr}"
 
-        # 4. Auto-deteksi HP Android di jaringan Tailscale (tanpa ketik IP manual)
-        ok_ts, peers, _ = self.find_tailscale_android_peers()
+        # 4. Auto-deteksi HP Android yang sedang ONLINE di jaringan Tailscale (tanpa ketik IP manual)
+        ok_ts, peers, _ = self.find_tailscale_android_peers(online_only=True)
         if ok_ts and peers:
             for host, ip in peers:
                 addr = f"{ip}:5555"
@@ -954,10 +956,16 @@ class AdbScrcpyManager:
             code = watched_proc.wait()
             self._restore_saved_brightness(serial=watched_serial, force=False)
             if self.scrcpy_process is watched_proc or self.scrcpy_process is None:
-                try:
-                    (BASE_DIR / "scrcpy_last.log").write_text("\n".join(lines), encoding="utf-8")
-                except Exception:
-                    pass
+                if self.scrcpy_process is watched_proc:
+                    self.scrcpy_process = None
+                self.video_ready = False
+                self.active_virtual_display_id = None
+                self.active_texture_size = None
+                if self.write_scrcpy_log and lines:
+                    try:
+                        (BASE_DIR / "scrcpy_last.log").write_text("\n".join(lines), encoding="utf-8")
+                    except Exception:
+                        pass
             if code != 0:
                 tail = " | ".join(list(lines)[-2:]) if lines else "Proses berhenti tak terduga."
                 self.log(f"scrcpy berhenti (kode {code}): {tail}")
@@ -1009,11 +1017,9 @@ class AdbScrcpyManager:
             shell_cmd = (
                 "b=$(settings get system screen_brightness); "
                 "m=$(settings get system screen_brightness_mode); "
-                'case "$b|$m" in '
-                '[0-9]*|0|[0-9]*|1) '
-                'case "$b" in *[!0-9]*|"") echo "INVALID|$b|$m" ;; '
-                '*) settings put system screen_brightness_mode 0; settings put system screen_brightness 0; echo "DIMMED|$b|$m" ;; esac ;; '
-                '*) echo "INVALID|$b|$m" ;; '
+                'case "$b" in ""|*[!0-9]*) echo "INVALID|$b|$m" ;; '
+                '*) case "$m" in 0|1) settings put system screen_brightness_mode 0; settings put system screen_brightness 0; echo "DIMMED|$b|$m" ;; '
+                '*) echo "INVALID|$b|$m" ;; esac ;; '
                 "esac"
             )
         else:
@@ -1140,11 +1146,7 @@ class AdbScrcpyManager:
         rc, out, _ = self._run_adb(["-s", serial, "shell", "dumpsys", "window", "policy"], timeout=6)
         if rc != 0 or not out:
             return False
-        for line in out.splitlines():
-            s = line.strip()
-            if s == "showing=true" or s == "mIsShowing=true":
-                return True
-        return False
+        return bool(re.search(r"\b(?:showing|mIsShowing|mDreamingLockscreen)=true\b", out))
 
     def get_screen_size(self, serial: str) -> Tuple[int, int]:
         rc, out, _ = self._run_adb(["-s", serial, "shell", "wm", "size"], timeout=5)
@@ -1168,20 +1170,32 @@ class AdbScrcpyManager:
         cx = w // 2
         y1 = int(h * 0.78)
         y2 = int(h * 0.25)
-        safe_pin = pin.replace(" ", "%s").replace("'", "'\\''")
+        # AOSP `input text` mengubah literal `%s` menjadi spasi; pecah di `%s` agar `%` + `s` terkirim utuh
+        pin_segments = [seg.replace(" ", "%s").replace("'", "'\\''") for seg in pin.split("%s")]
+        input_steps: List[str] = []
+        for idx, seg in enumerate(pin_segments):
+            if idx > 0:
+                input_steps.append("input text '%'")
+                input_steps.append("input text 's'")
+            if seg:
+                input_steps.append(f"input text '{seg}'")
+        joined_input = "; ".join(input_steps) if input_steps else ":"
         shell_cmd = (
             "w=$(dumpsys power | grep -m1 'mWakefulness='); "
             'case "$w" in *Awake*) ;; *) input keyevent KEYCODE_WAKEUP; sleep 0.2 ;; esac; '
             f"input swipe {cx} {y1} {cx} {y2} 130; "
             "sleep 0.25; "
-            f"input text '{safe_pin}'; "
+            f"{joined_input}; "
             "sleep 0.1; "
             "input keyevent 66"
         )
         rc, _, err = self._run_adb(["-s", serial, "shell", shell_cmd], timeout=10)
         if rc != 0:
             return False, f"Gagal mengirim PIN/password: {err}"
-        return True, "PIN/password dikirim ke HP (layar fisik tetap mati)."
+        stealth_active = self.is_scrcpy_running() and self.active_mode in ("virtual_screen_off", "virtual_display")
+        if stealth_active:
+            return True, "PIN/password dikirim ke HP (layar fisik tetap mati)."
+        return True, "PIN/password dikirim ke HP."
 
     def get_adb_tcp_port(self, serial: str) -> str:
         """Cek properti service.adb.tcp.port (kosong / -1 jika TCP/IP belum aktif pasca-restart)."""
@@ -1208,10 +1222,11 @@ class AdbScrcpyManager:
         return False, f"Gagal membuka Opsi Pengembang: {err or out}"
 
     def find_virtual_display_id(self, serial: str) -> Optional[int]:
+        if not self.is_scrcpy_running() or self.active_mode != "virtual_display":
+            self.active_virtual_display_id = None
+            return None
         if self.active_virtual_display_id is not None:
             return self.active_virtual_display_id
-        if self.active_mode != "virtual_display":
-            return None
         rc, out, _ = self._run_adb(["-s", serial, "shell", "dumpsys", "display"], timeout=8)
         if rc != 0 or not out:
             return None
@@ -1391,6 +1406,7 @@ class AdbScrcpyManager:
 
         dirs: List[Tuple[str, bool, int, str]] = []
         files: List[Tuple[str, bool, int, str]] = []
+        symlinks: List[Tuple[str, int, str]] = []
         line_re = re.compile(
             r"^([dlcbps-])\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+(.+)$"
         )
@@ -1407,17 +1423,32 @@ class AdbScrcpyManager:
             ftype, sz_str, dt_str, name = m.group(1), m.group(2), m.group(3), m.group(4)
             if name in (".", ".."):
                 continue
-            if ftype == "l" and " -> " in name:
-                name = name.split(" -> ", 1)[0]
-            is_dir = ftype == "d"
             try:
                 sz = int(sz_str)
             except ValueError:
                 sz = 0
-            if is_dir:
+            if ftype == "l":
+                if " -> " in name:
+                    name = name.split(" -> ", 1)[0]
+                symlinks.append((name, sz, dt_str))
+            elif ftype == "d":
                 dirs.append((name, True, 0, dt_str))
             else:
                 files.append((name, False, sz, dt_str))
+
+        if symlinks:
+            checks = []
+            for idx, (sname, _, _) in enumerate(symlinks):
+                full_sym = posixpath.join(clean_path, sname).replace("'", "'\\''")
+                checks.append(f"[ -d '{full_sym}' ] && echo {idx}")
+            rc_sym, out_sym, _ = self._run_adb(["-s", serial, "shell", "; ".join(checks)], timeout=5)
+            dir_indices = {int(x.strip()) for x in out_sym.splitlines() if x.strip().isdigit()} if rc_sym == 0 else set()
+            for idx, (sname, sz, dt_str) in enumerate(symlinks):
+                if idx in dir_indices:
+                    dirs.append((sname, True, 0, dt_str))
+                else:
+                    files.append((sname, False, sz, dt_str))
+
         dirs.sort(key=lambda x: x[0].lower())
         entries = dirs + files
         if non_empty_lines > 0 and not entries:
@@ -1480,11 +1511,36 @@ class AdbScrcpyManager:
         return True, entries, f"{len(entries)} item di {clean_path}"
 
     def push_file_to_phone(self, serial: str, local_path: str, remote_dir: str = "/sdcard/Download") -> Tuple[bool, str]:
-        clean_local = local_path.rstrip("\\/")
+        clean_local = (local_path or "").strip().rstrip("\\/")
+        drive, tail = os.path.splitdrive(clean_local)
+        if not clean_local or (drive and tail in ("", "\\", "/")):
+            return False, "Tidak dapat mengirim seluruh drive sekaligus; pilih berkas atau folder tertentu."
         fname = os.path.basename(clean_local) or clean_local
-        dest = remote_dir.rstrip("/") + "/"
+        norm_remote = posixpath.normpath(re.sub(r"/+", "/", "/" + (remote_dir or "/sdcard/Download").strip().lstrip("/")))
+        dest = ("/" if norm_remote == "/" else norm_remote.rstrip("/") + "/")
+        # Pastikan folder tujuan sudah ada saat mengirim folder agar isi folder tidak diratakan (flattened)
+        is_dir = os.path.isdir(clean_local)
+        if is_dir and norm_remote != "/":
+            esc_remote = norm_remote.replace("'", "'\\''")
+            self._run_adb(["-s", serial, "shell", f"mkdir -p -- '{esc_remote}'"], timeout=8)
+        total_bytes = 0
+        try:
+            if is_dir:
+                for root_d, _, fnames in os.walk(clean_local):
+                    for fn in fnames:
+                        try:
+                            total_bytes += os.path.getsize(os.path.join(root_d, fn))
+                        except OSError:
+                            pass
+                        if total_bytes > 1024 * 1024 * 1024:
+                            break
+            elif os.path.isfile(clean_local):
+                total_bytes = os.path.getsize(clean_local)
+        except OSError:
+            total_bytes = 0
+        dyn_timeout = max(120, min(1800, 120 + int(total_bytes / (512 * 1024))))
         self.log(f"Mengirim {fname} ke HP ({dest})...")
-        rc, out, err = self._run_adb(["-s", serial, "push", clean_local, dest], timeout=120)
+        rc, out, err = self._run_adb(["-s", serial, "push", clean_local, dest], timeout=dyn_timeout)
         if rc == 0:
             return True, f"Terkirim ke HP: {fname} -> {dest}"
         return False, f"Gagal mengirim file: {err or out}"
@@ -1493,11 +1549,22 @@ class AdbScrcpyManager:
         target_dir = Path(local_dir) if local_dir else (BASE_DIR / "downloads")
         target_dir.mkdir(parents=True, exist_ok=True)
         fname = remote_path.rstrip("/").split("/")[-1]
-        # Sanitasi karakter ilegal di Windows (< > : " / \ | ? *) agar adb pull tidak gagal
+        # Sanitasi karakter ilegal & nama perangkat cadangan DOS di Windows (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
         safe_fname = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", fname).strip(" .") or "downloaded_file"
+        stem_chk = safe_fname.split(".", 1)[0].upper()
+        if stem_chk in {"CON", "PRN", "AUX", "NUL"} or re.match(r"^(?:COM|LPT)[1-9]$", stem_chk):
+            safe_fname = f"_{safe_fname}"
         dest_file = target_dir / safe_fname
+        if dest_file.exists():
+            p_obj = Path(safe_fname)
+            base_stem = p_obj.stem or "downloaded_file"
+            ext_sfx = p_obj.suffix
+            counter = 1
+            while dest_file.exists():
+                dest_file = target_dir / f"{base_stem} ({counter}){ext_sfx}"
+                counter += 1
         self.log(f"Mengambil {fname} dari HP ke PC...")
-        rc, out, err = self._run_adb(["-s", serial, "pull", remote_path, str(dest_file)], timeout=120)
+        rc, out, err = self._run_adb(["-s", serial, "pull", remote_path, str(dest_file)], timeout=600)
         if rc == 0:
             saved = str(dest_file)
             return True, f"Berhasil diambil ke PC: {saved}", saved
@@ -1536,7 +1603,7 @@ class AdbScrcpyManager:
         except Exception as exc:
             return False, f"Gagal cek Tailscale: {exc}"
 
-    def find_tailscale_android_peers(self) -> Tuple[bool, List[Tuple[str, str]], str]:
+    def find_tailscale_android_peers(self, online_only: bool = False) -> Tuple[bool, List[Tuple[str, str]], str]:
         """Temukan semua HP Android di akun Tailscale aktif (hostname, ipv4)."""
         ts = self._find_tailscale_exe()
         if not ts:
@@ -1554,17 +1621,22 @@ class AdbScrcpyManager:
             if proc.returncode != 0 or not proc.stdout.strip():
                 return False, [], "Tailscale belum login/aktif."
             data = json.loads(proc.stdout)
+            backend_state = str(data.get("BackendState") or "")
+            if backend_state and backend_state != "Running":
+                return False, [], f"Tailscale sedang tidak aktif ({backend_state})."
             peers_dict = data.get("Peer") or {}
             android_peers: List[Tuple[bool, str, str]] = []
             for peer in peers_dict.values():
                 os_name = str(peer.get("OS", "")).lower()
                 if os_name != "android":
                     continue
+                online = bool(peer.get("Online", False))
+                if online_only and not online:
+                    continue
                 ips = peer.get("TailscaleIPs") or []
                 ipv4 = next((ip for ip in ips if "." in str(ip)), "")
                 if not ipv4:
                     continue
-                online = bool(peer.get("Online", False))
                 host = str(peer.get("HostName") or "Android")
                 android_peers.append((online, host, ipv4))
             # Prioritaskan perangkat yang sedang online
@@ -1700,10 +1772,25 @@ class AdbScrcpyManager:
     def install_apk(self, serial: str, apk_path: str) -> Tuple[bool, str]:
         fname = os.path.basename(apk_path)
         self.log(f"Memasang APK {fname} ke HP...")
-        rc, out, err = self._run_adb(["-s", serial, "install", "-r", apk_path], timeout=120)
-        msg = out or err
+        rc, out, err = self._run_adb(["-s", serial, "install", "-r", apk_path], timeout=180)
+        msg = (out or err).strip()
         if rc == 0 and "success" in msg.lower():
             return True, f"APK berhasil dipasang ke HP: {fname}"
+        # Fallback ke adb push + pm install -r bila Streamed/Incremental Install gagal lewat Wi-Fi atau Tailscale
+        tmp_remote = f"/data/local/tmp/airdeck_{uuid.uuid4().hex[:8]}.apk"
+        try:
+            rc_p, out_p, err_p = self._run_adb(["-s", serial, "push", apk_path, tmp_remote], timeout=180)
+            if rc_p == 0:
+                rc_i, out_i, err_i = self._run_adb(["-s", serial, "shell", f"pm install -r '{tmp_remote}'"], timeout=180)
+                msg_i = (out_i or err_i).strip()
+                if rc_i == 0 and "success" in msg_i.lower():
+                    return True, f"APK berhasil dipasang ke HP: {fname}"
+                if msg_i:
+                    msg = msg_i
+            elif err_p or out_p:
+                msg = (err_p or out_p).strip()
+        finally:
+            self._run_adb(["-s", serial, "shell", f"rm -f '{tmp_remote}'"], timeout=10)
         return False, f"Gagal memasang {fname}: {msg}"
 
     def _parse_notification_blocks(self, raw_text: str) -> List[Tuple[str, str, str, str]]:
@@ -1749,18 +1836,18 @@ class AdbScrcpyManager:
             if flags & (0x2 | 0x20 | 0x200):
                 continue
 
-            m_title = re.search(
-                r"android\.title=(?:String|SpannableStringBuilder|SpannableString|SpannedString|CharSequence)\s*\(([^\r\n]+)\)\s*$",
-                blk,
-                flags=re.M,
-            )
-            m_text = re.search(
-                r"android\.(?:text|bigText)=(?:String|SpannableStringBuilder|SpannableString|SpannedString|CharSequence)\s*\(([^\r\n]+)\)\s*$",
-                blk,
-                flags=re.M,
-            )
-            title = m_title.group(1).strip() if m_title else ""
-            text = m_text.group(1).strip() if m_text else ""
+            def _extract_extra_field(field_pat: str) -> str:
+                m_f = re.search(
+                    rf"android\.(?:{field_pat})=(?:String|SpannableStringBuilder|SpannableString|SpannedString|CharSequence)\s*\((.*?)\)\s*(?=\r?\n\s*(?:[A-Za-z0-9_.]+\s*=|\}})|\Z)",
+                    blk,
+                    flags=re.S,
+                )
+                if not m_f:
+                    return ""
+                return re.sub(r"\s*\r?\n\s*", " ", m_f.group(1)).strip()
+
+            title = _extract_extra_field("title")
+            text = _extract_extra_field("bigText") or _extract_extra_field("text")
             if not title and not text:
                 continue
 
@@ -1847,11 +1934,17 @@ class AdbScrcpyManager:
                 new_keys = [k for k, _ in keys if k not in active_known]
                 to_fetch: List[str] = list(new_keys[:5])
                 if len(to_fetch) < 5:
-                    for k, pkg in keys:
-                        if k not in to_fetch and any(tag in pkg.lower() for tag in dynamic_pkgs):
-                            to_fetch.append(k)
-                            if len(to_fetch) >= 5:
-                                break
+                    dyn_candidates = [
+                        k for k, pkg in keys
+                        if k not in to_fetch and any(tag in pkg.lower() for tag in dynamic_pkgs)
+                    ]
+                    if dyn_candidates:
+                        slots = 5 - len(to_fetch)
+                        start_idx = self._notif_dyn_cursor.get(cache_id, 0) % len(dyn_candidates)
+                        rotated = dyn_candidates[start_idx:] + dyn_candidates[:start_idx]
+                        picked = rotated[:slots]
+                        to_fetch.extend(picked)
+                        self._notif_dyn_cursor[cache_id] = (start_idx + len(picked)) % len(dyn_candidates)
 
                 if not to_fetch:
                     self._notif_known_keys[cache_id] = active_known

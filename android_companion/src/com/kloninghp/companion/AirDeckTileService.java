@@ -29,18 +29,21 @@ public class AirDeckTileService extends TileService {
     public void onClick() {
         super.onClick();
         Runnable launch = () -> {
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            if (Build.VERSION.SDK_INT >= 34) {
-                PendingIntent pi = PendingIntent.getActivity(
-                        this,
-                        0,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                );
-                startActivityAndCollapse(pi);
-            } else {
-                launchLegacy(intent);
+            try {
+                Intent intent = new Intent(this, MainActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                if (Build.VERSION.SDK_INT >= 34) {
+                    PendingIntent pi = PendingIntent.getActivity(
+                            this,
+                            0,
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    );
+                    startActivityAndCollapse(pi);
+                } else {
+                    launchLegacy(intent);
+                }
+            } catch (Exception ignored) {
             }
         };
         if (isLocked()) {

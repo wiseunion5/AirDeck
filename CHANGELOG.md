@@ -2,6 +2,20 @@
 
 Seluruh perubahan penting pada **AirDeck** (Desktop Windows & Companion Android) dicatat di berkas ini.
 
+## [v2.3.1] - 2026-12-20
+
+### Diperbaiki (Audit Menyeluruh PC, Android, Installer & CI)
+- **Dialog & Siklus Jendela PC (`app.py`)**: seluruh dialog kini berinduk aman ke jendela utama melalui `_create_app_dialog` sehingga tidak pernah terbuka tersembunyi (`withdrawn`) sambil mengunci UI ketika jendela mirror sedang di-minimize atau di System Tray, serta tidak ikut tertutup paksa saat sesi mirror dihentikan di tengah proses Transfer File.
+- **Finalisasi Rekaman `.mp4` Utuh (`app.py`)**: `embedded_hwnd` kini dilepas kembali ke Desktop dalam keadaan tersembunyi sebelum `mini_remote.destroy()` (termasuk saat keluar lewat System Tray), memastikan sinyal `WM_CLOSE` selalu diterima oleh `scrcpy` untuk menutup atom `moov` MP4 tanpa korup dan tanpa deadlock.
+- **Kecerahan Mode Layar Mati (`adb_manager.py`)**: perbaikan pola `case` POSIX bersarang pada `_prepare_stealth_brightness(force_dim=True)` agar nilai `screen_brightness_mode` non-standar tidak pernah meninggalkan kecerahan HP di `0`.
+- **Notifikasi Multi-Baris, Burst OTP & Antrean Dinamis**: ekstraksi teks `android.bigText` / `android.text` lintas baris, pencatatan seluruh notifikasi burst ke riwayat `Notif & OTP` (tanpa kehilangan item ke-4+), rotasi giliran (*round-robin*) untuk >5 notifikasi chat aktif, dan pemulihan warna asli tombol `"Salin"` non-OTP.
+- **Stabilitas Sesi Mirror, Virtual Display & Unlock**: pembersihan otomatis ID Virtual Display setelah putus koneksi, sinkronisasi kunci operasi Stop/Start cepat, pemulihan tombol utama jika `start_scrcpy` gagal, penghentian sesi nirkabel bersih saat menekan **Putus Wi-Fi**, deteksi lockscreen sebaris pada ROM Android 14+/HyperOS/ColorOS, pelolosan literal `%s` pada password lockscreen, dan fallback ke dialog PIN AirDeck saat perangkat Windows Hello sedang sibuk (`DeviceBusy` / laptop tertutup di dock).
+- **Transfer File & Drag-and-Drop**: deteksi symlink direktori sebagai folder yang bisa dibuka, normalisasi input path manual untuk **Buat Folder** & **Hapus**, antrean berurutan untuk drag-and-drop ke jendela Mirror, pembuatan otomatis folder tujuan sebelum `adb push` folder, timeout dinamis sesuai ukuran berkas, proteksi nama perangkat DOS Windows (`CON`/`NUL`/dll.) serta penomoran otomatis berkas duplikat di `downloads\`, dan konfirmasi keamanan sebelum menjalankan berkas program/skrip lewat tombol **Buka File**.
+- **Companion Android v2.3.1 (`versionCode 6`)**: pemantauan live VPN Tailscale di `NetworkCallback` (`removeCapability(NET_CAPABILITY_NOT_VPN)`), penghapusan positif palsu `"Port 5555"` saat Opsi Pengembang dimatikan untuk M-Banking, pemisahan logika port 5555 Tailscale vs Wireless Debugging Wi-Fi, peringatan DNS Pribadi 2 baris utuh tanpa terpotong, tinggi kartu telemetri seragam, peningkatan kontras teks ke standar WCAG AA (`#8692AB`), adaptive launcher icon Android 8–15 (`mipmap-anydpi-v26`), serta penemuan fleksibel `JAVA_HOME` & `ANDROID_HOME` di `build_apk.ps1`.
+- **Installer, Spesifikasi EXE & CI**: perbaikan kutip nama folder user Windows dan cek `errorlevel` di `01_Install_AirDeck_PC.bat`, konfirmasi aman sebelum hapus di `02_Uninstall_AirDeck_PC.bat`, metadata `VSVersionInfo` `2.3.1.0` pada `AirDeck.exe`, koreksi output `make_icon.py`, serta verifikasi `requirements.txt` penuh dan `apksigner verify` di GitHub Actions CI.
+
+---
+
 ## [v2.3] - 2026-12-20
 
 ### Ditambahkan

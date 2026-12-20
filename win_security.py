@@ -419,7 +419,11 @@ Write-Output "RESULT:$res"
         if result_line == "RESULT:Verified":
             return True, "Sidik jari / Windows Hello terverifikasi."
         if result_line.startswith("RESULT:"):
-            return False, f"Verifikasi dibatalkan ({result_line.split(':', 1)[1]})."
+            reason = result_line.split(":", 1)[1].strip()
+            if reason == "Canceled":
+                return False, "Verifikasi Windows Hello dibatalkan."
+            # DeviceBusy / DeviceNotPresent / DisabledByPolicy / NotConfiguredForUser -> jatuh ke fallback PIN AirDeck
+            return None, f"Windows Hello tidak dapat digunakan saat ini ({reason})."
         return None, (lines[-1] if lines else "Windows Hello WinRT tidak tersedia.")
     except Exception as exc:
         return None, str(exc)

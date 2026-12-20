@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -23,7 +22,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.service.quicksettings.TileService;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewOutlineProvider;
@@ -35,8 +33,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -45,6 +41,7 @@ import java.net.Socket;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -170,7 +167,7 @@ public class MainActivity extends Activity {
 
         String brand = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
         String model = Build.MODEL != null ? Build.MODEL.trim() : "";
-        String deviceLabel = model.toLowerCase().startsWith(brand.toLowerCase())
+        String deviceLabel = model.toLowerCase(Locale.ROOT).startsWith(brand.toLowerCase(Locale.ROOT))
                 ? model
                 : (brand.isEmpty() ? model : capitalize(brand) + " " + model);
         txtSubtitle.setText(deviceLabel + "  •  Android " + Build.VERSION.RELEASE);
@@ -238,7 +235,10 @@ public class MainActivity extends Activity {
         }
         if (connectivityManager != null && !networkCallbackRegistered) {
             try {
-                connectivityManager.registerNetworkCallback(new NetworkRequest.Builder().build(), networkCallback);
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                        .build();
+                connectivityManager.registerNetworkCallback(req, networkCallback);
                 networkCallbackRegistered = true;
             } catch (Exception ignored) {
             }
@@ -276,10 +276,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
-        try {
-            TileService.requestListeningState(this, new ComponentName(this, AirDeckTileService.class));
-        } catch (Exception ignored) {
-        }
     }
 
     private void scheduleLiveRefresh() {
@@ -289,7 +285,7 @@ public class MainActivity extends Activity {
 
     private static String capitalize(String s) {
         if (s == null || s.isEmpty()) return "";
-        return Character.toUpperCase(s.charAt(0)) + s.substring(1).toLowerCase();
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1).toLowerCase(Locale.ROOT);
     }
 
     private static boolean isTailscaleCgnat(String ip) {
@@ -306,29 +302,12 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isPort5555ListeningBg() {
-        // Deteksi TCP loopback 127.0.0.1:5555 langsung (akurat di Android 10-15 tanpa diblokir SELinux getprop)
+        // Uji koneksi TCP loopback 127.0.0.1:5555 langsung ke kernel (tanpa positif palsu getprop saat Opsi Pengembang dimatikan)
         try (Socket sock = new Socket()) {
             sock.connect(new InetSocketAddress("127.0.0.1", 5555), 150);
             return true;
         } catch (Exception ignored) {
-        }
-        // Fallback getprop untuk perangkat lama bila loopback dibatasi
-        Process proc = null;
-        try {
-            proc = Runtime.getRuntime().exec(new String[]{"getprop", "service.adb.tcp.port"});
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
-                String line = br.readLine();
-                return "5555".equals(line != null ? line.trim() : "");
-            }
-        } catch (Exception ignored) {
             return false;
-        } finally {
-            if (proc != null) {
-                try {
-                    proc.destroy();
-                } catch (Exception ignored) {
-                }
-            }
         }
     }
 
@@ -359,9 +338,9 @@ public class MainActivity extends Activity {
                             if (ip == null || ip.isEmpty()) continue;
                             if (isVpn && isTailscaleCgnat(ip)) {
                                 tailscaleIp = ip;
-                            } else if (isWifi && !isTailscaleCgnat(ip)) {
+                            } else if (isWifi && !isVpn) {
                                 if (wifiIp.isEmpty()) wifiIp = ip;
-                            } else if (isEth && !isTailscaleCgnat(ip)) {
+                            } else if (isEth && !isVpn) {
                                 if (fallbackWifi.isEmpty()) fallbackWifi = ip;
                             }
                         }
@@ -379,7 +358,7 @@ public class MainActivity extends Activity {
                     List<NetworkInterface> ifaces = Collections.list(en);
                     for (NetworkInterface nif : ifaces) {
                         if (!nif.isUp() || nif.isLoopback()) continue;
-                        String name = nif.getName().toLowerCase();
+                        String name = nif.getName().toLowerCase(Locale.ROOT);
                         boolean isCellular = name.startsWith("rmnet")
                                 || name.startsWith("v4-rmnet")
                                 || name.startsWith("ccmni")
@@ -414,10 +393,10 @@ public class MainActivity extends Activity {
         return new ProbeResult(wifiIp, tailscaleIp, port5555);
     }
 
-    private String formatAddressForDisplay(String ip) {
+    private String formatAddressForDisplay(String ip, boolean isWifi) {
         if (ip == null || ip.isEmpty()) return "";
-        // Jika hanya Wireless Debugging dinamis yang aktif (port 5555 mati), tampilkan IP polos tanpa :5555
-        if (wifiAdbOn && !tcp5555Active) {
+        // Wireless Debugging bawaan Android 11+ hanya mengikat antarmuka Wi-Fi (port acak), sedangkan Tailscale selalu butuh port TCP 5555
+        if (isWifi && wifiAdbOn && !tcp5555Active) {
             return ip;
         }
         return ip + ":5555";
@@ -425,8 +404,8 @@ public class MainActivity extends Activity {
 
     private void refreshStatus() {
         devEnabled = Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
-        final boolean adbOn = Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
-        wifiAdbOn = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 1;
+        final boolean adbOn = devEnabled && (Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1);
+        wifiAdbOn = devEnabled && (Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 1);
 
         if (devEnabled) {
             statusPill.setBackgroundResource(R.drawable.bg_pill_ready);
@@ -443,7 +422,7 @@ public class MainActivity extends Activity {
         }
 
         txtUsbVal.setText(adbOn ? "Aktif" : "Mati");
-        txtUsbVal.setTextColor(Color.parseColor(adbOn ? "#4ADE80" : "#747F96"));
+        txtUsbVal.setTextColor(Color.parseColor(adbOn ? "#4ADE80" : "#8692AB"));
 
         updatePrivateDnsStatus();
 
@@ -467,7 +446,7 @@ public class MainActivity extends Activity {
     private void applyProbeResult(ProbeResult res, boolean adbOn) {
         currentWifiIp = res.wifiIp;
         currentTailscaleIp = res.tailscaleIp;
-        tcp5555Active = res.tcp5555;
+        tcp5555Active = devEnabled && adbOn && res.tcp5555;
 
         if (wifiAdbOn) {
             txtWirelessVal.setText(tcp5555Active ? "Aktif (5555)" : "Aktif");
@@ -477,34 +456,45 @@ public class MainActivity extends Activity {
             txtWirelessVal.setTextColor(Color.parseColor("#4ADE80"));
         } else {
             txtWirelessVal.setText("Mati");
-            txtWirelessVal.setTextColor(Color.parseColor("#747F96"));
+            txtWirelessVal.setTextColor(Color.parseColor("#8692AB"));
         }
 
-        boolean needWirelessHint = devEnabled && adbOn && !wifiAdbOn && !tcp5555Active;
-        txtRestartTip.setVisibility(needWirelessHint ? View.VISIBLE : View.GONE);
-
         boolean hasWifi = !currentWifiIp.isEmpty();
-        txtWifiIp.setText(hasWifi ? formatAddressForDisplay(currentWifiIp) : "Tidak terhubung Wi-Fi");
-        txtWifiIp.setTextColor(Color.parseColor(hasWifi ? "#F1F4F9" : "#747F96"));
+        boolean hasTs = !currentTailscaleIp.isEmpty();
+        boolean tsInstalled = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn") != null;
+
+        boolean needWirelessHint = devEnabled && adbOn && ((!wifiAdbOn && !tcp5555Active) || (hasTs && !tcp5555Active));
+        if (needWirelessHint) {
+            if (hasTs && wifiAdbOn && !tcp5555Active) {
+                txtRestartTip.setText("Koneksi Tailscale membutuhkan port 5555: colok USB ke laptop sebentar agar AirDeck PC mengaktifkan port 5555.");
+            } else {
+                txtRestartTip.setText("Baru restart? Colok kabel USB ke laptop sebentar (atau aktifkan Debug Nirkabel) agar koneksi Wi-Fi aktif kembali.");
+            }
+            txtRestartTip.setVisibility(View.VISIBLE);
+        } else {
+            txtRestartTip.setVisibility(View.GONE);
+        }
+
+        txtWifiIp.setText(hasWifi ? formatAddressForDisplay(currentWifiIp, true) : "Tidak terhubung Wi-Fi");
+        txtWifiIp.setTextColor(Color.parseColor(hasWifi ? "#F1F4F9" : "#8692AB"));
         btnCopyWifi.setEnabled(hasWifi);
         btnCopyWifi.setAlpha(hasWifi ? 1.0f : 0.4f);
 
-        boolean hasTs = !currentTailscaleIp.isEmpty();
-        boolean tsInstalled = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn") != null;
-        txtTailscaleIp.setText(hasTs ? formatAddressForDisplay(currentTailscaleIp) : (tsInstalled ? "VPN belum aktif" : "Belum terpasang"));
-        txtTailscaleIp.setTextColor(Color.parseColor(hasTs ? "#60A5FA" : "#747F96"));
+        txtTailscaleIp.setText(hasTs ? formatAddressForDisplay(currentTailscaleIp, false) : (tsInstalled ? "VPN belum aktif" : "Belum terpasang"));
+        txtTailscaleIp.setTextColor(Color.parseColor(hasTs ? "#60A5FA" : "#8692AB"));
         btnCopyTailscale.setEnabled(hasTs);
         btnCopyTailscale.setAlpha(hasTs ? 1.0f : 0.4f);
 
         if (hasTs) {
-            txtTailscaleSub.setText("VPN aktif  •  " + currentTailscaleIp);
-            txtTailscaleSub.setTextColor(Color.parseColor("#4ADE80"));
+            String vpnPrefix = tsInstalled ? "Tailscale aktif  •  " : "VPN aktif  •  ";
+            txtTailscaleSub.setText(vpnPrefix + currentTailscaleIp + (tcp5555Active ? " (port 5555 siap)" : " (port 5555 belum aktif)"));
+            txtTailscaleSub.setTextColor(Color.parseColor(tcp5555Active ? "#4ADE80" : "#FBBF24"));
         } else if (tsInstalled) {
             txtTailscaleSub.setText("Ketuk untuk membuka dan mengaktifkan VPN");
-            txtTailscaleSub.setTextColor(Color.parseColor("#747F96"));
+            txtTailscaleSub.setTextColor(Color.parseColor("#8692AB"));
         } else {
             txtTailscaleSub.setText("Tailscale belum terpasang di HP ini");
-            txtTailscaleSub.setTextColor(Color.parseColor("#747F96"));
+            txtTailscaleSub.setTextColor(Color.parseColor("#8692AB"));
         }
     }
 
@@ -514,7 +504,7 @@ public class MainActivity extends Activity {
             String host = Settings.Global.getString(getContentResolver(), "private_dns_specifier");
             if ("hostname".equalsIgnoreCase(mode)) {
                 String label = (host != null && !host.trim().isEmpty()) ? host.trim() : "Manual";
-                txtDnsSub.setText("DNS Manual (" + label + ") — ubah ke Otomatis untuk Tailscale");
+                txtDnsSub.setText("DNS Manual (" + label + ")\nUbah ke Otomatis agar Tailscale lancar");
                 txtDnsSub.setTextColor(Color.parseColor("#FBBF24"));
             } else if ("off".equalsIgnoreCase(mode)) {
                 txtDnsSub.setText("DNS Pribadi: Nonaktif (aman untuk Tailscale)");
@@ -525,7 +515,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
             txtDnsSub.setText("Setel DNS Pribadi Otomatis untuk Tailscale");
-            txtDnsSub.setTextColor(Color.parseColor("#747F96"));
+            txtDnsSub.setTextColor(Color.parseColor("#8692AB"));
         }
     }
 
@@ -562,7 +552,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, label + " belum tersedia", Toast.LENGTH_SHORT).show();
             return;
         }
-        String text = formatAddressForDisplay(ip);
+        String text = formatAddressForDisplay(ip, isWifi);
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText(label, text));
@@ -592,10 +582,10 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("AirDeck (").append(Build.MODEL).append(")\n");
         if (!currentWifiIp.isEmpty()) {
-            sb.append("Wi-Fi: ").append(formatAddressForDisplay(currentWifiIp)).append("\n");
+            sb.append("Wi-Fi: ").append(formatAddressForDisplay(currentWifiIp, true)).append("\n");
         }
         if (!currentTailscaleIp.isEmpty()) {
-            sb.append("Tailscale: ").append(formatAddressForDisplay(currentTailscaleIp)).append("\n");
+            sb.append("Tailscale: ").append(formatAddressForDisplay(currentTailscaleIp, false)).append("\n");
         }
         if (currentWifiIp.isEmpty() && currentTailscaleIp.isEmpty()) {
             Toast.makeText(this, "Belum ada alamat IP aktif untuk dibagikan", Toast.LENGTH_SHORT).show();
@@ -631,6 +621,11 @@ public class MainActivity extends Activity {
     private void openWirelessDebugging() {
         if (!devEnabled) {
             Toast.makeText(this, "Aktifkan Opsi Pengembang terlebih dahulu", Toast.LENGTH_SHORT).show();
+            openDeveloperOptions();
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(this, "Debug Nirkabel kode 6 digit butuh Android 11+; gunakan kabel USB (port 5555) di Android ini.", Toast.LENGTH_LONG).show();
             openDeveloperOptions();
             return;
         }

@@ -1,4 +1,4 @@
-"""Generate custom high-res app icon (.ico & .png) for KLONING HP."""
+"""Generate custom high-res app icon (assets/airdeck.ico & assets/airdeck.png) for AirDeck."""
 
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -52,8 +52,8 @@ def create_app_icon(dot_color=(16, 185, 129, 255)) -> Image.Image:
 
 if __name__ == "__main__":
     base_img = create_app_icon()
-    png_path = ASSETS_DIR / "kloning_hp.png"
-    ico_path = ASSETS_DIR / "kloning_hp.ico"
+    png_path = ASSETS_DIR / "airdeck.png"
+    ico_path = ASSETS_DIR / "airdeck.ico"
     base_img.save(png_path, format="PNG")
     base_img.save(
         ico_path,

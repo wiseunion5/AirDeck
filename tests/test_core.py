@@ -5,7 +5,9 @@ Portable core unit tests for AirDeck (runs on both Windows and Linux CI without 
 from __future__ import annotations
 
 import ast
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,9 +41,10 @@ class TestSyntaxAndInvariants(unittest.TestCase):
         self.assertEqual(am.DEFAULT_CONFIG["mode"], "virtual_screen_off")
         self.assertEqual(am.DEFAULT_CONFIG["quality"], "auto")
 
-    def test_scrcpy_launch_invariants(self) -> None:
+    def test_scrcpy_launch_invariants_without_clobbering_log(self) -> None:
         mgr = am.AdbScrcpyManager()
         mgr.scrcpy_path = "scrcpy.exe"
+        mgr.write_scrcpy_log = False
         captured_cmds = []
 
         class DummyProc:
@@ -66,6 +69,12 @@ class TestSyntaxAndInvariants(unittest.TestCase):
         self.assertIn("--hwdec=disabled", captured_cmds[0])
         self.assertNotIn("--power-off-on-close", captured_cmds[0])
 
+    def test_make_icon_targets_airdeck_assets(self) -> None:
+        src = (ROOT / "make_icon.py").read_text(encoding="utf-8")
+        self.assertIn('"airdeck.png"', src)
+        self.assertIn('"airdeck.ico"', src)
+        self.assertNotIn('"kloning_hp.', src)
+
 
 class TestNetworkAndDeviceLogic(unittest.TestCase):
     def test_cgnat_tailscale_detection(self) -> None:
@@ -88,22 +97,17 @@ class TestNetworkAndDeviceLogic(unittest.TestCase):
         self.assertEqual(am.pick_initial_quality("Tailscale", 180), "ultralow")
 
     def test_adaptive_quality_anti_ping_pong(self) -> None:
-        # Wi-Fi/Tailscale must stay capped at balanced (no ping-pong to high)
         self.assertEqual(am.evaluate_adaptive_quality("balanced", "Wi-Fi", 4, jitter_ms=1), "hold")
         self.assertEqual(am.evaluate_adaptive_quality("balanced", "Tailscale", 12, jitter_ms=2), "hold")
-        # USB upgrades to high
         self.assertEqual(am.evaluate_adaptive_quality("balanced", "USB", 0, jitter_ms=0), "up")
-        # ICMP blocked networks never trigger false downgrade
         self.assertEqual(
             am.evaluate_adaptive_quality("balanced", "Wi-Fi", None, icmp_ever_ok=False),
             "hold",
         )
-        # Real packet loss on ICMP-reachable host downgrades
         self.assertEqual(
             am.evaluate_adaptive_quality("balanced", "Wi-Fi", None, icmp_ever_ok=True),
             "down",
         )
-        # Real stream frame drop downgrades immediately
         self.assertEqual(
             am.evaluate_adaptive_quality("balanced", "Wi-Fi", 15, lag_events=3),
             "down",
@@ -124,34 +128,80 @@ class TestNetworkAndDeviceLogic(unittest.TestCase):
         self.assertEqual(dev1.connection_type, "USB")
         self.assertEqual(dev1.available_transports, ("USB", "Wi-Fi", "Tailscale"))
 
+    def test_tailscale_peer_discovery_respects_backend_state_and_online_filter(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        stopped_json = json.dumps({"BackendState": "Stopped", "Peer": {}})
+        mixed_json = json.dumps({
+            "BackendState": "Running",
+            "Peer": {
+                "p1": {"OS": "android", "Online": False, "HostName": "OldPhone", "TailscaleIPs": ["100.64.0.2"]},
+                "p2": {"OS": "android", "Online": True, "HostName": "LivePhone", "TailscaleIPs": ["100.64.0.3"]},
+            },
+        })
+        with mock.patch.object(mgr, "_find_tailscale_exe", return_value="tailscale"):
+            with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=stopped_json)):
+                ok, peers, _ = mgr.find_tailscale_android_peers()
+                self.assertFalse(ok)
+                self.assertEqual(peers, [])
+            with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=mixed_json)):
+                ok_on, peers_on, _ = mgr.find_tailscale_android_peers(online_only=True)
+                self.assertTrue(ok_on)
+                self.assertEqual(peers_on, [("LivePhone", "100.64.0.3")])
+
 
 class TestOtpAndNotificationParsing(unittest.TestCase):
     def test_extract_otp_code_valid_and_false_positives(self) -> None:
         self.assertEqual(am.extract_otp_code("Bank", "Kode OTP Anda adalah 482910. Berlaku 5 menit."), "482910")
         self.assertEqual(am.extract_otp_code("Auth", "Gunakan kode verifikasi 123-456 untuk login"), "123456")
         self.assertEqual(am.extract_otp_code("Security", "849201 is your security code"), "849201")
-        # Must NOT extract across sentence boundaries or pick prices/phone numbers
         self.assertIsNone(am.extract_otp_code("Promo", "Gunakan kode promo! Tagihan Rp 150000."))
         self.assertIsNone(am.extract_otp_code("Info", "Hubungi CS 081234567890 untuk bantuan."))
         self.assertIsNone(am.extract_otp_code("Pinjaman", "Limit pinjaman 500000 cair sekarang"))
         self.assertIsNone(am.extract_otp_code("Chat", "Selamat pagi, rapat jam 10."))
 
-    def test_parse_notification_blocks(self) -> None:
+    def test_parse_multiline_notification_blocks_and_bigtext(self) -> None:
         mgr = am.AdbScrcpyManager()
         sample = (
             "NotificationRecord(0x1234 pkg=com.whatsapp user=UserHandle{0} id=1 tag=chat:99 key=0|com.whatsapp|1|chat:99|1000 flags=0x10)\n"
             "  android.title=SpannableStringBuilder (WhatsApp (OTP))\n"
-            "  android.text=SpannableString (Halo, kode login (rahasia): 771829)\n"
+            "  android.text=String (Pesan baru)\n"
+            "  android.bigText=SpannableString (Info Keamanan Akun\n"
+            "Jangan bagikan ke siapa pun.\n"
+            "Kode login (rahasia): 771829)\n"
+            "  android.subText=null\n"
         )
         items = mgr._parse_notification_blocks(sample)
         self.assertEqual(len(items), 1)
-        uid, app_name, title, text = items[0]
+        uid, _app_name, title, text = items[0]
         self.assertIn("com.whatsapp", uid)
         self.assertEqual(title, "WhatsApp (OTP)")
+        self.assertIn("771829", text)
         self.assertEqual(am.extract_otp_code(title, text), "771829")
 
+    def test_dynamic_notification_round_robin_no_starvation(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        list_out = "\n".join(f"0|com.whatsapp|{i}|null|1000" for i in range(1, 8))
+        fetched_batches = []
 
-class TestPathSafetyAndDisplayDetection(unittest.TestCase):
+        def fake_adb(args, timeout=6):
+            if args[-1] == "list":
+                return 0, list_out, ""
+            fetched_batches.append(args[-1])
+            return 0, "", ""
+
+        with mock.patch.object(mgr, "_run_adb", side_effect=fake_adb):
+            mgr.fetch_notifications("DEV1", hw_id="HW1")  # baseline seed
+            fetched_batches.clear()
+            mgr.fetch_notifications("DEV1", hw_id="HW1")  # poll A (items 1..5)
+            mgr.fetch_notifications("DEV1", hw_id="HW1")  # poll B (rotates to include 6 & 7!)
+
+        self.assertEqual(len(fetched_batches), 2)
+        combined = "\n".join(fetched_batches)
+        self.assertIn("0|com.whatsapp|6|", combined)
+        self.assertIn("0|com.whatsapp|7|", combined)
+
+
+class TestPathSafetyLockAndDisplayDetection(unittest.TestCase):
     def test_delete_phone_path_blocks_system_roots(self) -> None:
         mgr = am.AdbScrcpyManager()
         for dangerous in ("/", "/sdcard", "/sdcard/", "//sdcard", "/storage/emulated/0", "/sdcard/Android/.."):
@@ -166,24 +216,96 @@ class TestPathSafetyAndDisplayDetection(unittest.TestCase):
         ok2, _ = mgr.create_phone_dir("DEV1", "/")
         self.assertFalse(ok2)
 
-    def test_find_virtual_display_id_matches_scrcpy_only(self) -> None:
+    def test_push_blocks_drive_root_and_pull_sanitizes_dos_names(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        ok_root, _ = mgr.push_file_to_phone("DEV1", "")
+        self.assertFalse(ok_root)
+        if sys.platform == "win32":
+            ok_drv, _ = mgr.push_file_to_phone("DEV1", "C:\\")
+            self.assertFalse(ok_drv)
+
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "_NUL.txt").write_text("existing", encoding="utf-8")
+            with mock.patch.object(mgr, "_run_adb", return_value=(0, "", "")):
+                ok_p, _, saved = mgr.pull_file_from_phone("DEV1", "/sdcard/Download/NUL.txt", local_dir=td)
+                self.assertTrue(ok_p)
+                self.assertIsNotNone(saved)
+                self.assertEqual(Path(saved).name, "_NUL (1).txt")
+
+    def test_directory_symlink_classified_as_folder(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        ls_out = (
+            "lrwxrwxrwx 1 root root 21 2026-12-20 10:00 Documents -> /storage/emulated/0/Documents\n"
+            "-rw-rw---- 1 root everybody 512 2026-12-20 10:01 cat.txt\n"
+        )
+
+        def fake_adb(args, timeout=10):
+            if "ls -lt" in args[-1]:
+                return 0, ls_out, ""
+            if "[ -d " in args[-1]:
+                return 0, "0\n", ""
+            return 0, "", ""
+
+        with mock.patch.object(mgr, "_run_adb", side_effect=fake_adb):
+            ok, entries, _ = mgr.list_phone_dir_detailed("DEV1", "/sdcard")
+            self.assertTrue(ok)
+            self.assertEqual(entries[0][:2], ("Documents", True))
+            self.assertEqual(entries[1][:2], ("cat.txt", False))
+
+    def test_find_virtual_display_id_requires_running_scrcpy(self) -> None:
         mgr = am.AdbScrcpyManager()
         mgr.active_mode = "virtual_display"
-        mgr.active_virtual_display_id = None
+        mgr.active_virtual_display_id = 4
+        # When scrcpy is NOT running, stale ID must be cleared and None returned
+        self.assertIsNone(mgr.find_virtual_display_id("DEV1"))
+        self.assertIsNone(mgr.active_virtual_display_id)
+
         fake_dump = (
             'DisplayDeviceInfo{"Built-in Screen": displayId=0, width=720}\n'
             'LogicalDisplay mDisplayId=0\n'
             'DisplayDeviceInfo{"scrcpy": uniqueId="virtual:scrcpy", displayId=4, width=720}\n'
         )
-        with mock.patch.object(mgr, "_run_adb", return_value=(0, fake_dump, "")):
+        with (
+            mock.patch.object(mgr, "is_scrcpy_running", return_value=True),
+            mock.patch.object(mgr, "_run_adb", return_value=(0, fake_dump, "")),
+        ):
             self.assertEqual(mgr.find_virtual_display_id("DEV1"), 4)
+
+    def test_stealth_brightness_force_dim_has_no_unquoted_case_alternation(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        cmds = []
+        with mock.patch.object(
+            mgr,
+            "_run_adb",
+            side_effect=lambda args, timeout=4: (cmds.append(args[-1]), (0, "INVALID|128|null", ""))[1],
+        ):
+            mgr._prepare_stealth_brightness("DEV1", force_dim=True, hw_id="HW1")
+        self.assertTrue(cmds)
+        self.assertNotIn("[0-9]*|0", cmds[0])
+        self.assertIn('case "$m" in 0|1)', cmds[0])
+        self.assertNotIn("HW1", mgr._saved_brightness)
+
+    def test_inline_lock_detection_and_percent_s_password_escape(self) -> None:
+        mgr = am.AdbScrcpyManager()
+        inline_dump = "  KeyguardServiceDelegate: showing=true occluded=false\n"
+        with mock.patch.object(mgr, "_run_adb", return_value=(0, inline_dump, "")):
+            self.assertTrue(mgr.is_device_locked("DEV1"))
+
+        sent = []
+        with (
+            mock.patch.object(mgr, "is_device_locked", return_value=True),
+            mock.patch.object(mgr, "get_screen_size", return_value=(720, 1600)),
+            mock.patch.object(mgr, "_run_adb", side_effect=lambda args, timeout=10: (sent.append(args[-1]), (0, "", ""))[1]),
+        ):
+            ok, _ = mgr.unlock_with_pin("DEV1", "ab%scd")
+            self.assertTrue(ok)
+        self.assertIn("input text 'ab'; input text '%'; input text 's'; input text 'cd'", sent[0])
 
 
 class TestBrandIconsAndUiIcons(unittest.TestCase):
     def test_brand_detection_word_boundaries(self) -> None:
         self.assertEqual(brand_icons.detect_brand_key(brand="Samsung", model="SM-S918B"), "samsung")
         self.assertEqual(brand_icons.detect_brand_key(brand="ASUS", model="ROG Phone 8"), "rog")
-        # Word-boundary guard: 'Program' / 'Satellite' must not match 'rog' or 'itel'
         self.assertEqual(brand_icons.detect_brand_key(brand="Generic", model="Program Phone"), "android")
         self.assertEqual(brand_icons.detect_brand_key(brand="Generic", model="Satellite X1"), "android")
 
@@ -194,7 +316,6 @@ class TestBrandIconsAndUiIcons(unittest.TestCase):
             self.skipTest(f"ui_icons unavailable in headless env: {exc}")
         for name in ("play", "stop", "wifi", "usb", "globe", "bell", "folder", "rotate", "moon"):
             img = ui_icons._draw_icon(name, "#FFFFFF", size=16)
-            # 4x supersampled for crisp HiDPI downscaling
             self.assertEqual(img.size, (64, 64))
             self.assertIsNotNone(img.getbbox(), f"Icon {name} rendered empty")
 

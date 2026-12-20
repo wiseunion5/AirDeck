@@ -64,7 +64,7 @@
                         android:paddingTop="2dp"
                         android:paddingRight="6dp"
                         android:paddingBottom="2dp"
-                        android:text="v2.3"
+                        android:text="v2.3.1"
                         android:textColor="#8B949E"
                         android:textSize="10sp" />
                 </LinearLayout>
@@ -77,7 +77,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="Android Controller"
-                    android:textColor="#747F96"
+                    android:textColor="#8692AB"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -179,7 +179,7 @@
                 <!-- Tile 1: USB Debug -->
                 <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile"
@@ -198,7 +198,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="USB Debug"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="11sp" />
 
                     <TextView
@@ -215,7 +215,7 @@
                 <!-- Tile 2: Wireless Debug / Port 5555 -->
                 <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:layout_marginStart="4dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
@@ -235,7 +235,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="Nirkabel"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="11sp" />
 
                     <TextView
@@ -252,7 +252,7 @@
                 <!-- Tile 3: Battery -->
                 <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="match_parent"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_tile"
@@ -271,7 +271,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="Baterai"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="11sp" />
 
                     <TextView
@@ -346,7 +346,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Wi-Fi Lokal"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="11sp" />
 
                     <TextView
@@ -366,11 +366,15 @@
                 <Button
                     android:id="@+id/btnCopyWifi"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:background="@drawable/btn_copy_ripple"
+                    android:contentDescription="Salin alamat IP Wi-Fi"
                     android:minWidth="68dp"
+                    android:minHeight="48dp"
                     android:paddingLeft="14dp"
+                    android:paddingTop="6dp"
                     android:paddingRight="14dp"
+                    android:paddingBottom="6dp"
                     android:stateListAnimator="@null"
                     android:text="Salin"
                     android:textAllCaps="false"
@@ -419,7 +423,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Tailscale (Jarak Jauh)"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="11sp" />
 
                     <TextView
@@ -439,11 +443,15 @@
                 <Button
                     android:id="@+id/btnCopyTailscale"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:background="@drawable/btn_copy_ripple"
+                    android:contentDescription="Salin alamat IP Tailscale"
                     android:minWidth="68dp"
+                    android:minHeight="48dp"
                     android:paddingLeft="14dp"
+                    android:paddingTop="6dp"
                     android:paddingRight="14dp"
+                    android:paddingBottom="6dp"
                     android:stateListAnimator="@null"
                     android:text="Salin"
                     android:textAllCaps="false"
@@ -555,7 +563,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:text="Pasangkan kode 6 digit atau cek port Wi-Fi"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -619,7 +627,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:text="Buka VPN untuk koneksi lintas jaringan"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -681,9 +689,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
                         android:ellipsize="end"
-                        android:maxLines="1"
+                        android:lineSpacingExtra="1dp"
+                        android:maxLines="2"
                         android:text="Memeriksa mode DNS Pribadi"
-                        android:textColor="#747F96"
+                        android:textColor="#8692AB"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -704,7 +713,7 @@
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
             android:text="Tips: Tambahkan ubin Quick Settings 'AirDeck' di panel atas HP untuk akses 1 usap. Matikan Opsi Pengembang saat membuka m-banking."
-            android:textColor="#747F96"
+            android:textColor="#8692AB"
             android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

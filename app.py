@@ -10,6 +10,9 @@ import ctypes
 import ctypes.wintypes
 import datetime
 import os
+import posixpath
+import re
+import subprocess
 import sys
 import threading
 import time
@@ -18,7 +21,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Dict, List, Optional, Set, Tuple
 
-APP_VERSION = "2.3"
+APP_VERSION = "2.3.1"
 
 import customtkinter as ctk
 from PIL import Image
@@ -620,6 +623,10 @@ class KloningHpApp(ctk.CTk):
         self._last_mirror_activity_ts: float = 0.0
         self._quality_poll_busy: bool = False
         self._serial_ip_cache: Dict[str, str] = {}
+        self._stop_op_lock = threading.Lock()
+        self._drop_queue: collections.deque = collections.deque()
+        self._drop_worker_busy: bool = False
+        self._drop_lock = threading.Lock()
 
         self._build_ui()
         self._bind_hotkeys(self)
@@ -2790,6 +2797,15 @@ class KloningHpApp(ctk.CTk):
         self._run_bg(_task)
 
     def _on_disconnect_wifi(self) -> None:
+        # Jika sesi mirror atau failover aktif berjalan lewat jalur nirkabel (Wi-Fi / Tailscale), hentikan dulu agar tidak auto-reconnect
+        active_conn = self._active_transport_type(self._active_serial) if self._active_serial else ""
+        if (
+            self.manager.is_scrcpy_running()
+            or self._restarting_mirror
+            or self._auto_retry_after_id is not None
+        ) and active_conn in ("Wi-Fi", "Tailscale", ""):
+            self._stop_mirror_cleanly()
+
         def _task() -> None:
             _, msg = self.manager.disconnect_wifi()
             self._log_threadsafe(msg)
@@ -2852,35 +2868,46 @@ class KloningHpApp(ctk.CTk):
         self._user_stopped = True
         self._restarting_mirror = False
         self._mirror_session_id += 1
+        stop_sid = self._mirror_session_id
         self._auto_retry_count = 0
         self._cancel_auto_retry()
         stopped_serial = self._active_serial
         stopped_hw = self._active_hw_id
         was_rec = self._is_recording
         rec_file = self._current_record_path
-        embedded = self._embedded_hwnd
         power_off = bool(self.poweroff_var.get()) if hasattr(self, "poweroff_var") else bool(self.cfg.get("power_off_on_close", True))
         self._is_recording = False
         self._stop_recording_timer()
         self._current_record_path = None
         self._active_session_prefs = None
         self._pending_quality_pref = None
+        # Lepas embedded_hwnd ke Desktop sebelum mini_remote.destroy() agar WM_CLOSE menutup rekaman MP4 dengan utuh
+        embedded = self._detach_embedded_scrcpy()
         self._close_mini_remote()
         self._set_mirror_button(False)
         self._update_pending_restart_banner()
+        if not (was_rec and rec_file):
+            self._append_log("Mirroring dihentikan.")
 
         def _stop_bg() -> None:
-            # Kirim KEYCODE_SLEEP SEBELUM stop_scrcpy bila power_off aktif agar panel fisik tidak sempat menyala terang
-            if stopped_serial and power_off:
-                self.manager.sleep_screen(stopped_serial, timeout=3)
-            self.manager.stop_scrcpy(embedded_hwnd=embedded, keep_stealth_brightness=False)
-            self.manager._restore_saved_brightness(serial=stopped_serial or "", hw_id=stopped_hw, force=True)
+            with self._stop_op_lock:
+                # Kirim KEYCODE_SLEEP SEBELUM stop_scrcpy bila power_off aktif agar panel fisik tidak sempat menyala terang
+                if stopped_serial and power_off:
+                    self.manager.sleep_screen(stopped_serial, timeout=3)
+                self.manager.stop_scrcpy(embedded_hwnd=embedded, keep_stealth_brightness=False)
+                # Hanya pulihkan kecerahan bila belum ada sesi mirror baru yang dimulai pengguna
+                if stop_sid == self._mirror_session_id:
+                    self.manager._restore_saved_brightness(serial=stopped_serial or "", hw_id=stopped_hw, force=True)
+            if was_rec and rec_file:
+                try:
+                    if os.path.isfile(rec_file) and os.path.getsize(rec_file) > 0:
+                        self._log_threadsafe(f"Rekaman disimpan: recordings\\{os.path.basename(rec_file)}")
+                    else:
+                        self._log_threadsafe("Mirroring dihentikan (rekaman dibatalkan sebelum berkas terbentuk).")
+                except OSError:
+                    self._log_threadsafe("Mirroring dihentikan.")
 
         self._run_bg(_stop_bg)
-        if was_rec and rec_file:
-            self._append_log(f"Rekaman disimpan: recordings\\{os.path.basename(rec_file)}")
-        else:
-            self._append_log("Mirroring dihentikan.")
 
     def _on_toggle_mirror(self) -> None:
         if self.manager.is_scrcpy_running() or self._restarting_mirror or self._auto_retry_after_id is not None:
@@ -2950,15 +2977,18 @@ class KloningHpApp(ctk.CTk):
 
         self._open_mirror_window(serial, bring_to_front=bring_to_front)
 
-        # Jalankan probe ping & persiapan stealth brightness di thread latar agar UI tidak membeku
+        # Jalankan probe ping & persiapan stealth brightness di thread latar agar UI tidak membeku (tunggu bila proses stop lama masih berjalan)
         def _prep_bg() -> None:
-            if override_quality and override_quality in QUALITY_LADDER:
-                resolved_q = override_quality
-                rtt = self._last_rtt_ms
-            else:
-                resolved_q, rtt = self._resolve_target_quality(serial, q_pref)
-            if sess_mode in ("virtual_screen_off", "virtual_display"):
-                self.manager._prepare_stealth_brightness(serial, force_dim=False, hw_id=hw_id)
+            with self._stop_op_lock:
+                if self._closing or self._user_stopped or sid != self._mirror_session_id:
+                    return
+                if override_quality and override_quality in QUALITY_LADDER:
+                    resolved_q = override_quality
+                    rtt = self._last_rtt_ms
+                else:
+                    resolved_q, rtt = self._resolve_target_quality(serial, q_pref)
+                if sess_mode in ("virtual_screen_off", "virtual_display"):
+                    self.manager._prepare_stealth_brightness(serial, force_dim=False, hw_id=hw_id)
 
             def _spawn_on_main() -> None:
                 if self._closing or self._user_stopped or sid != self._mirror_session_id:
@@ -3009,6 +3039,7 @@ class KloningHpApp(ctk.CTk):
                         self._stop_recording_timer()
                         self._current_record_path = None
                         self._active_session_prefs = None
+                        self._set_mirror_button(False)
                         self._update_pending_restart_banner()
                         self._update_quality_live_label()
                         self._close_mini_remote()
@@ -3403,10 +3434,12 @@ class KloningHpApp(ctk.CTk):
         self._run_bg(lambda: self._log_threadsafe(self.manager.toggle_mute(dev.serial)[1]))
 
     def _on_install_apk(self) -> None:
-        dev = self._get_selected_device()
+        dev = self._get_mirror_device() or self._get_selected_device()
         if not dev or dev.state != "device":
             self._append_log("Sambungkan HP terlebih dahulu sebelum memasang APK.")
             return
+        target_hw = dev.hw_id or dev.serial
+        fallback_serial = dev.serial
         apk_path = filedialog.askopenfilename(
             parent=self,
             title="Pilih berkas APK untuk dipasang ke HP",
@@ -3414,10 +3447,11 @@ class KloningHpApp(ctk.CTk):
         )
         if not apk_path:
             return
-        self._run_bg(lambda: self._log_threadsafe(self.manager.install_apk(dev.serial, apk_path)[1]))
+        live_ser = self._resolve_live_serial(target_hw, fallback_serial)
+        self._run_bg(lambda: self._log_threadsafe(self.manager.install_apk(live_ser, apk_path)[1]))
 
     def _handle_mirror_dropped_files(self, paths: List[str]) -> None:
-        """Tangani drag-and-drop berkas maupun folder utuh dari Explorer langsung ke jendela Mirror."""
+        """Tangani drag-and-drop berkas maupun folder utuh dari Explorer ke jendela Mirror secara berurutan."""
         self._mark_mirror_activity()
         dev = self._get_mirror_device()
         if not dev or dev.state != "device":
@@ -3426,18 +3460,37 @@ class KloningHpApp(ctk.CTk):
         items = [p for p in paths if os.path.isfile(p) or os.path.isdir(p)]
         if not items:
             return
-        serial = dev.serial
+        target_hw = dev.hw_id or dev.serial
+        fallback_serial = dev.serial
         self._append_log(f"Menerima {len(items)} item yang diseret ke jendela Mirror...")
 
-        def _task() -> None:
+        with self._drop_lock:
             for fp in items:
-                if os.path.isfile(fp) and fp.lower().endswith(".apk"):
-                    _, msg = self.manager.install_apk(serial, fp)
-                else:
-                    _, msg = self.manager.push_file_to_phone(serial, fp, "/sdcard/Download")
-                self._log_threadsafe(msg)
+                self._drop_queue.append((target_hw, fallback_serial, fp))
+            if self._drop_worker_busy:
+                return
+            self._drop_worker_busy = True
 
-        self._run_bg(_task)
+        def _worker() -> None:
+            try:
+                while not self._closing:
+                    with self._drop_lock:
+                        if not self._drop_queue:
+                            self._drop_worker_busy = False
+                            return
+                        hw_k, fb_ser, fp = self._drop_queue.popleft()
+                    live_ser = self._resolve_live_serial(hw_k, fb_ser)
+                    if os.path.isfile(fp) and fp.lower().endswith(".apk"):
+                        _, msg = self.manager.install_apk(live_ser, fp)
+                    else:
+                        _, msg = self.manager.push_file_to_phone(live_ser, fp, "/sdcard/Download")
+                    self._log_threadsafe(msg)
+            finally:
+                with self._drop_lock:
+                    if not self._drop_queue:
+                        self._drop_worker_busy = False
+
+        self._run_bg(_worker)
 
     def _update_record_button(self) -> None:
         if self._btn_record is None or not self._btn_record.winfo_exists():
@@ -3458,7 +3511,9 @@ class KloningHpApp(ctk.CTk):
             )
 
     def _on_toggle_record(self) -> None:
-        if self._restarting_mirror:
+        if self._restarting_mirror or not self.manager.is_scrcpy_running() or self._auto_retry_after_id is not None:
+            if not self.manager.is_scrcpy_running():
+                self._append_log("Tunggu hingga layar HP Virtual aktif sebelum merekam.")
             return
         dev = self._get_mirror_device()
         if not dev or dev.state != "device":
@@ -3478,13 +3533,14 @@ class KloningHpApp(ctk.CTk):
             self._update_record_button()
             self._update_mirror_window_title()
             self._append_log("Menyelesaikan dan menyimpan rekaman video...")
+            emb = self._detach_embedded_scrcpy()
 
             def _stop_and_resume() -> None:
                 if stealth:
                     self.manager._prepare_stealth_brightness(serial, force_dim=True, hw_id=hw_id)
-                self.manager.stop_scrcpy(embedded_hwnd=self._embedded_hwnd, keep_stealth_brightness=stealth)
+                self.manager.stop_scrcpy(embedded_hwnd=emb, keep_stealth_brightness=stealth)
                 time.sleep(0.35)
-                if rec_file:
+                if rec_file and os.path.isfile(rec_file) and os.path.getsize(rec_file) > 0:
                     self._log_threadsafe(f"Rekaman selesai: recordings\\{os.path.basename(rec_file)}")
                 self._safe_after(
                     0,
@@ -3500,11 +3556,12 @@ class KloningHpApp(ctk.CTk):
             self._mirror_session_id += 1
             self._update_record_button()
             self._append_log(f"Memulai rekam layar ke recordings\\{os.path.basename(rec_path)}...")
+            emb = self._detach_embedded_scrcpy()
 
             def _restart_with_rec() -> None:
                 if stealth:
                     self.manager._prepare_stealth_brightness(serial, force_dim=True, hw_id=hw_id)
-                self.manager.stop_scrcpy(embedded_hwnd=self._embedded_hwnd, keep_stealth_brightness=stealth)
+                self.manager.stop_scrcpy(embedded_hwnd=emb, keep_stealth_brightness=stealth)
                 time.sleep(0.35)
                 self._safe_after(
                     0,
@@ -3653,14 +3710,78 @@ class KloningHpApp(ctk.CTk):
         dlg.attributes("-topmost", True)
         dlg.bind("<Escape>", lambda _e: dlg.destroy())
 
+    def _create_app_dialog(
+        self,
+        title: str,
+        size_wh: str,
+        *,
+        resizable: bool = False,
+        modal: bool = False,
+    ) -> ctk.CTkToplevel:
+        """
+        Buat dialog CTkToplevel yang selalu berinduk ke `self` (tidak pernah ikut terbunuh saat
+        `mini_remote.destroy()`), serta aman dari bug Tk Windows di mana `transient()` pada induk
+        `iconic`/`withdrawn` membuat dialog tak terlihat sambil mengunci UI lewat `grab_set()`.
+        """
+        dlg = ctk.CTkToplevel(self)
+        m_wh = re.match(r"^(\d+)x(\d+)$", size_wh.strip())
+        geo = size_wh
+        anchor_win: Optional[tk.Misc] = None
+        if self.mini_remote is not None and self.mini_remote.winfo_exists():
+            try:
+                if self.mini_remote.state() in ("normal", "zoomed"):
+                    anchor_win = self.mini_remote
+            except Exception:
+                pass
+        if anchor_win is None:
+            try:
+                if self.state() in ("normal", "zoomed"):
+                    anchor_win = self
+            except Exception:
+                pass
+
+        if m_wh:
+            dw, dh = int(m_wh.group(1)), int(m_wh.group(2))
+            scale = float(self._get_window_scaling() or 1.0)
+            try:
+                if anchor_win is not None:
+                    ax = anchor_win.winfo_rootx()
+                    ay = anchor_win.winfo_rooty()
+                    aw = round(anchor_win.winfo_width() / scale)
+                    ah = round(anchor_win.winfo_height() / scale)
+                    px = max(20, ax + round((aw - dw) * scale / 2))
+                    py = max(20, ay + round((ah - dh) * scale / 2))
+                else:
+                    sw = self.winfo_screenwidth()
+                    sh = self.winfo_screenheight()
+                    px = max(20, round((sw - dw * scale) / 2))
+                    py = max(20, round((sh - dh * scale) / 2))
+                geo = f"{dw}x{dh}+{px}+{py}"
+            except Exception:
+                geo = size_wh
+
+        self._style_dialog(dlg, title, geo, resizable=resizable)
+        try:
+            if self.state() in ("normal", "zoomed"):
+                dlg.transient(self)
+        except Exception:
+            pass
+        try:
+            dlg.deiconify()
+            dlg.lift()
+            dlg.focus_force()
+            dlg.update_idletasks()
+            if modal and dlg.state() == "normal":
+                dlg.grab_set()
+        except Exception:
+            pass
+        return dlg
+
     def _open_add_profile_dialog(self, edit_index: Optional[int] = None) -> None:
         profiles = list(self.cfg.get("saved_devices") or [])
         editing = edit_index is not None and 0 <= edit_index < len(profiles)
 
-        dlg = ctk.CTkToplevel(self)
-        self._style_dialog(dlg, "Edit Profil HP" if editing else "Simpan Profil HP", "348x296")
-        dlg.transient(self)
-        dlg.grab_set()
+        dlg = self._create_app_dialog("Edit Profil HP" if editing else "Simpan Profil HP", "348x296", modal=True)
 
         card = ctk.CTkFrame(dlg, fg_color=T["bg_surface"], corner_radius=12, border_width=1, border_color=T["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
@@ -3767,11 +3888,7 @@ class KloningHpApp(ctk.CTk):
         except Exception:
             pass
 
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, "Buka Tautan di HP", "400x180")
-        dlg.transient(parent)
-        dlg.grab_set()
+        dlg = self._create_app_dialog("Buka Tautan di HP", "400x180", modal=True)
 
         card = ctk.CTkFrame(dlg, fg_color=T["bg_surface"], corner_radius=12, border_width=1, border_color=T["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
@@ -3943,25 +4060,33 @@ class KloningHpApp(ctk.CTk):
                     oldest_key = next(iter(self._seen_notif_ids))
                     self._seen_notif_ids.pop(oldest_key, None)
 
-                for _uid, app_label, title, text in new_items[:3]:
+                toast_count = 0
+                latest_otp: Optional[str] = None
+                has_valid_new = False
+                for _uid, app_label, title, text in new_items:
                     if not title and not text:
                         continue
+                    has_valid_new = True
                     otp = extract_otp_code(title, text)
                     ts_str = datetime.datetime.now().strftime("%H:%M:%S")
                     self._notif_history.appendleft((ts_str, app_label, title, text, otp))
                     if otp:
-                        self._safe_after(0, lambda code=otp: self._copy_to_windows_clipboard(code))
+                        latest_otp = otp
                     header = f"{app_label}: {title}" if title else app_label
                     body = text or title or "Notifikasi baru di HP"
                     if otp:
                         body = f"[OTP {otp} disalin ke clipboard] {body}"
-                    try:
-                        if self._tray_icon:
-                            self._tray_icon.notify(body[:180], header[:60])
-                    except Exception:
-                        pass
+                    if toast_count < 3 or otp:
+                        toast_count += 1
+                        try:
+                            if self._tray_icon:
+                                self._tray_icon.notify(body[:180], header[:60])
+                        except Exception:
+                            pass
                     self._log_threadsafe(f"[{app_label}] {title}: {body}")
-                if new_items:
+                if latest_otp:
+                    self._safe_after(0, lambda code=latest_otp: self._copy_to_windows_clipboard(code))
+                if has_valid_new:
                     self._safe_after(0, self._refresh_open_notif_dialog)
             finally:
                 self._notif_poll_busy = False
@@ -3980,16 +4105,17 @@ class KloningHpApp(ctk.CTk):
     def _open_notif_history_dialog(self) -> None:
         """Tampilkan riwayat notifikasi & kode OTP masuk sesi ini dengan tombol salin 1 klik."""
         if self._notif_dialog is not None and self._notif_dialog.winfo_exists():
+            try:
+                self._notif_dialog.deiconify()
+            except Exception:
+                pass
             self._notif_dialog.lift()
             self._notif_dialog.focus_force()
             self._refresh_open_notif_dialog()
             return
 
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, "Riwayat Notifikasi & OTP", "480x460", resizable=True)
+        dlg = self._create_app_dialog("Riwayat Notifikasi & OTP", "480x460", resizable=True, modal=False)
         dlg.minsize(400, 360)
-        dlg.transient(parent)
         self._notif_dialog = dlg
 
         top = ctk.CTkFrame(dlg, fg_color="transparent")
@@ -4033,14 +4159,17 @@ class KloningHpApp(ctk.CTk):
         )
         scroll.pack(fill="both", expand=True, padx=14, pady=(0, 14))
 
-        def _copy_entry(val: str, btn: ctk.CTkButton, orig_txt: str) -> None:
+        def _copy_entry(val: str, btn: ctk.CTkButton, orig_txt: str, is_otp: bool) -> None:
             self._copy_to_windows_clipboard(val)
-            self._append_log(f"Disalin ke clipboard: {val}")
+            log_note = "Kode OTP disalin ke clipboard." if is_otp else "Teks notifikasi disalin ke clipboard."
+            self._append_log(log_note)
+            orig_fg = T["accent"] if is_otp else T["bg_inset"]
+            orig_tc = "#FFFFFF" if is_otp else T["text_primary"]
             if btn.winfo_exists():
                 btn.configure(text="Tersalin!", fg_color=T["success_bg"], text_color=T["success"])
                 self._safe_after(
                     1500,
-                    lambda b=btn, t=orig_txt: b.configure(text=t, fg_color=T["accent"], text_color="#FFFFFF")
+                    lambda b=btn, t=orig_txt, fg=orig_fg, tc=orig_tc: b.configure(text=t, fg_color=fg, text_color=tc)
                     if b.winfo_exists()
                     else None,
                 )
@@ -4113,7 +4242,7 @@ class KloningHpApp(ctk.CTk):
                     border_color=T["border"],
                     text_color="#FFFFFF" if otp else T["text_primary"],
                 )
-                b_cp.configure(command=lambda v=copy_val, b=b_cp, t=copy_lbl: _copy_entry(v, b, t))
+                b_cp.configure(command=lambda v=copy_val, b=b_cp, t=copy_lbl, flag=bool(otp): _copy_entry(v, b, t, flag))
                 b_cp.grid(row=0, column=1, rowspan=2, padx=(4, 10), pady=8, sticky="e")
 
         dlg._airdeck_render = _render  # type: ignore[attr-defined]
@@ -4273,9 +4402,30 @@ class KloningHpApp(ctk.CTk):
             tw, th = self._pending_orientation_tex
             self._safe_after(80, lambda w=tw, h=th: self._apply_mirror_orientation(w, h))
 
+    def _detach_embedded_scrcpy(self) -> int:
+        """Lepas jendela scrcpy dari mini_remote kembali ke Desktop (tersembunyi) agar WM_CLOSE menutup rekaman MP4 dengan utuh."""
+        hwnd = int(self._embedded_hwnd or 0)
+        self._embedded_hwnd = 0
+        if hwnd and _u32_app is not None:
+            try:
+                user32 = ctypes.windll.user32
+                if user32.IsWindow(hwnd):
+                    GWL_STYLE = -16
+                    WS_CHILD = 0x40000000
+                    WS_POPUP = 0x80000000
+                    SW_HIDE = 0
+                    user32.ShowWindow(hwnd, SW_HIDE)
+                    user32.SetParent(hwnd, 0)
+                    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+                    restored_style = (style & ~WS_CHILD) | WS_POPUP
+                    user32.SetWindowLongW(hwnd, GWL_STYLE, ctypes.c_long(restored_style))
+            except Exception:
+                pass
+        return hwnd
+
     def _close_mini_remote(self) -> None:
         self._active_scrcpy_title = None
-        self._embedded_hwnd = 0
+        self._detach_embedded_scrcpy()
         self._cancel_mirror_refits()
         if self._save_geo_after_id:
             try:
@@ -4775,6 +4925,10 @@ class KloningHpApp(ctk.CTk):
         fallback_serial = dev.serial
         if self._transfer_dialog is not None and self._transfer_dialog.winfo_exists():
             if self._transfer_dialog_hw == target_hw:
+                try:
+                    self._transfer_dialog.deiconify()
+                except Exception:
+                    pass
                 self._transfer_dialog.lift()
                 self._transfer_dialog.focus_force()
                 return
@@ -4784,11 +4938,8 @@ class KloningHpApp(ctk.CTk):
                 pass
             self._transfer_dialog = None
 
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, f"Transfer File — {dev.model}", "640x580", resizable=True)
+        dlg = self._create_app_dialog(f"Transfer File — {dev.model}", "640x580", resizable=True, modal=False)
         dlg.minsize(540, 480)
-        dlg.transient(parent)
         self._transfer_dialog = dlg
         self._transfer_dialog_hw = target_hw
 
@@ -4853,11 +5004,26 @@ class KloningHpApp(ctk.CTk):
 
         def _open_last_pulled() -> None:
             fp = last_pulled_file[0]
-            if fp and os.path.exists(fp):
-                try:
+            if not fp or not os.path.exists(fp):
+                return
+            try:
+                if os.path.isdir(fp):
                     os.startfile(fp)
-                except Exception as exc:
-                    self._append_log(f"Gagal membuka berkas: {exc}")
+                    return
+                risky_exts = {".exe", ".msi", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".ps1", ".scr", ".com", ".hta", ".reg"}
+                ext = os.path.splitext(fp)[1].lower()
+                if ext in risky_exts:
+                    if not messagebox.askyesno(
+                        "Konfirmasi Keamanan",
+                        f"Berkas '{os.path.basename(fp)}' adalah berkas program/skrip ({ext}).\n\n"
+                        "Pilih Yes untuk menjalankan langsung, atau No untuk melihatnya di File Explorer saja.",
+                        parent=dlg if dlg.winfo_exists() else self,
+                    ):
+                        subprocess.Popen(["explorer.exe", f"/select,{os.path.normpath(fp)}"])
+                        return
+                os.startfile(fp)
+            except Exception as exc:
+                self._append_log(f"Gagal membuka berkas: {exc}")
 
         btn_open_pulled = ctk.CTkButton(
             status_row,
@@ -5047,13 +5213,14 @@ class KloningHpApp(ctk.CTk):
 
         def _load_dir(target_path: Optional[str] = None, post_status: Optional[str] = None) -> None:
             prev_dir = current_dir[0]
-            if target_path is not None:
-                current_dir[0] = target_path.rstrip("/") or "/"
-                path_var.set(current_dir[0])
-            else:
-                current_dir[0] = path_var.get().strip().rstrip("/") or "/sdcard"
+            raw_in = target_path if target_path is not None else path_var.get().strip()
+            norm_p = posixpath.normpath(re.sub(r"/+", "/", "/" + (raw_in or "/sdcard").strip().lstrip("/")))
+            current_dir[0] = norm_p if norm_p else "/sdcard"
+            path_var.set(current_dir[0])
             if current_dir[0] != prev_dir:
                 search_entry.delete(0, "end")
+                last_pulled_file[0] = None
+                btn_open_pulled.grid_forget()
             selected_files.clear()
             _update_multi_pull_btn()
             load_gen[0] += 1
@@ -5125,9 +5292,16 @@ class KloningHpApp(ctk.CTk):
                         _render_filtered()
                     summary = last_msg if total == 1 else f"{ok_count}/{total} berkas berhasil diambil ke folder downloads"
                     status_lbl.configure(text=summary)
-                    if ok_count > 0 and last_saved and os.path.exists(last_saved):
-                        last_pulled_file[0] = last_saved
-                        btn_open_pulled.grid(row=0, column=1, padx=(8, 0), sticky="e")
+                    if ok_count > 0:
+                        if total == 1 and last_saved and os.path.exists(last_saved):
+                            last_pulled_file[0] = last_saved
+                            btn_open_pulled.configure(text="Buka File")
+                            btn_open_pulled.grid(row=0, column=1, padx=(8, 0), sticky="e")
+                        elif total > 1:
+                            dl_dir = str(BASE_DIR / "downloads")
+                            last_pulled_file[0] = dl_dir
+                            btn_open_pulled.configure(text="Buka Folder")
+                            btn_open_pulled.grid(row=0, column=1, padx=(8, 0), sticky="e")
 
                 self._safe_after(0, _finish)
 
@@ -5154,7 +5328,8 @@ class KloningHpApp(ctk.CTk):
                         0,
                         lambda i=idx, t=total, f=fname: status_lbl.configure(text=f"Mengirim ({i}/{t}): {f}...") if dlg.winfo_exists() else None,
                     )
-                    ok, msg = self.manager.push_file_to_phone(live_ser, fp, dest)
+                    cur_ser = self._resolve_live_serial(target_hw, live_ser)
+                    ok, msg = self.manager.push_file_to_phone(cur_ser, fp, dest)
                     self._log_threadsafe(msg)
                     if ok:
                         ok_count += 1
@@ -5186,6 +5361,8 @@ class KloningHpApp(ctk.CTk):
                 return
             if not dlg.winfo_exists():
                 return
+            last_pulled_file[0] = None
+            btn_open_pulled.grid_forget()
             transfer_busy[0] = True
             live_ser = self._resolve_live_serial(target_hw, fallback_serial)
             status_lbl.configure(text=f"Menghapus {display_name}...")
@@ -5208,6 +5385,8 @@ class KloningHpApp(ctk.CTk):
             self._run_bg(_task)
 
         def _create_folder() -> None:
+            last_pulled_file[0] = None
+            btn_open_pulled.grid_forget()
             sub = ctk.CTkToplevel(dlg)
             self._style_dialog(sub, "Buat Folder Baru", "320x154")
             sub.transient(dlg)
@@ -5373,11 +5552,7 @@ class KloningHpApp(ctk.CTk):
         _load_dir(current_dir[0])
 
     def _prompt_pin_verification_dialog(self, serial: str, enc_token: str) -> None:
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, "Verifikasi Sesi AirDeck", "348x212")
-        dlg.transient(parent)
-        dlg.grab_set()
+        dlg = self._create_app_dialog("Verifikasi Sesi AirDeck", "348x212", modal=True)
 
         card = ctk.CTkFrame(dlg, fg_color=T["bg_surface"], corner_radius=12, border_width=1, border_color=T["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
@@ -5432,10 +5607,14 @@ class KloningHpApp(ctk.CTk):
 
     def _perform_safe_pin_unlock(self, serial: str, pin: str) -> None:
         was_running = self.manager.is_scrcpy_running()
+        rec_before = self._current_record_path if self._is_recording else None
+        hw_key = self._active_hw_id
+        relaunch_scheduled = False
         if was_running:
             self._restarting_mirror = True
         try:
-            _, msg = self.manager.unlock_with_pin(serial, pin)
+            live_ser = self._resolve_live_serial(hw_key, serial) if hw_key else serial
+            _, msg = self.manager.unlock_with_pin(live_ser, pin)
             self._log_threadsafe(msg)
 
             if was_running:
@@ -5444,11 +5623,22 @@ class KloningHpApp(ctk.CTk):
                     self._restarting_mirror = False
                     self._safe_after(50, self._focus_embedded_scrcpy)
                 else:
-                    # Jangan timpa _user_stopped; gunakan _finish_seamless_switch yang menghormati tombol Henti
-                    self._safe_after(0, lambda: self._finish_seamless_switch(serial, preserve_session_prefs=True))
+                    relaunch_scheduled = True
+                    next_rec = str(self.manager.make_recording_path()) if rec_before else None
+                    if next_rec:
+                        self._current_record_path = next_rec
+                    target_ser = self._resolve_live_serial(hw_key, live_ser) if hw_key else live_ser
+                    self._safe_after(
+                        0,
+                        lambda s=target_ser, r=next_rec: self._finish_seamless_switch(
+                            s, record_path=r, preserve_session_prefs=True
+                        ),
+                    )
             else:
                 self._safe_after(300, self._focus_embedded_scrcpy)
         finally:
+            if was_running and not relaunch_scheduled:
+                self._restarting_mirror = False
             self._unlock_busy = False
 
     def _unlock_with_saved_pin(self, serial: str) -> None:
@@ -5487,6 +5677,10 @@ class KloningHpApp(ctk.CTk):
         fallback_serial = dev.serial
         if self._apps_dialog is not None and self._apps_dialog.winfo_exists():
             if self._apps_dialog_hw == hw_key:
+                try:
+                    self._apps_dialog.deiconify()
+                except Exception:
+                    pass
                 self._apps_dialog.lift()
                 self._apps_dialog.focus_force()
                 return
@@ -5496,11 +5690,8 @@ class KloningHpApp(ctk.CTk):
                 pass
             self._apps_dialog = None
 
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, f"Aplikasi HP — {dev.model}", "356x520", resizable=True)
+        dlg = self._create_app_dialog(f"Aplikasi HP — {dev.model}", "356x520", resizable=True, modal=False)
         dlg.minsize(320, 420)
-        dlg.transient(parent)
         self._apps_dialog = dlg
         self._apps_dialog_hw = hw_key
 
@@ -5671,11 +5862,7 @@ class KloningHpApp(ctk.CTk):
 
     def _prompt_old_pin_before_settings(self, encrypted_token: str, unlock_after_save: Optional[str]) -> None:
         """Verifikasi PIN lama (jika Windows Hello tidak tersedia) sebelum mengizinkan ubah/hapus PIN tersimpan."""
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, "Verifikasi PIN Lama", "364x216")
-        dlg.transient(parent)
-        dlg.grab_set()
+        dlg = self._create_app_dialog("Verifikasi PIN Lama", "364x216", modal=True)
 
         card = ctk.CTkFrame(dlg, fg_color=T["bg_surface"], corner_radius=12, border_width=1, border_color=T["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
@@ -5758,11 +5945,7 @@ class KloningHpApp(ctk.CTk):
             self._run_bg(_gate)
             return
 
-        parent = self.mini_remote if (self.mini_remote and self.mini_remote.winfo_exists()) else self
-        dlg = ctk.CTkToplevel(parent)
-        self._style_dialog(dlg, "Atur PIN Sesi AirDeck", "364x230")
-        dlg.transient(parent)
-        dlg.grab_set()
+        dlg = self._create_app_dialog("Atur PIN Sesi AirDeck", "364x230", modal=True)
 
         card = ctk.CTkFrame(dlg, fg_color=T["bg_surface"], corner_radius=12, border_width=1, border_color=T["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
@@ -5967,6 +6150,8 @@ class KloningHpApp(ctk.CTk):
         stopped_serial = self._active_serial if self.manager.is_scrcpy_running() else None
         stopped_hw = self._active_hw_id
         power_off = bool(self.poweroff_var.get()) if hasattr(self, "poweroff_var") else bool(self.cfg.get("power_off_on_close", True))
+        # Lepas embedded_hwnd ke Desktop agar WM_CLOSE menutup rekaman MP4 dengan utuh tanpa deadlock main thread
+        embedded = self._detach_embedded_scrcpy()
 
         if self.mini_remote is not None:
             try:
@@ -5982,19 +6167,19 @@ class KloningHpApp(ctk.CTk):
                 pass
             self._tray_icon = None
 
-        # Jalankan sleep -> stop_scrcpy (tanpa WM_CLOSE deadlock saat main thread tutup) & pulihkan kecerahan
         def _cleanup_bg() -> None:
             try:
-                if stopped_serial and power_off:
-                    self.manager.sleep_screen(stopped_serial, timeout=3)
-                self.manager.stop_scrcpy(embedded_hwnd=0, keep_stealth_brightness=False)
-                self.manager._restore_saved_brightness(serial=stopped_serial or "", hw_id=stopped_hw, force=True)
+                with self._stop_op_lock:
+                    if stopped_serial and power_off:
+                        self.manager.sleep_screen(stopped_serial, timeout=3)
+                    self.manager.stop_scrcpy(embedded_hwnd=embedded, keep_stealth_brightness=False)
+                    self.manager._restore_saved_brightness(serial=stopped_serial or "", hw_id=stopped_hw, force=True)
             except Exception:
                 pass
 
         t = threading.Thread(target=_cleanup_bg, daemon=True)
         t.start()
-        t.join(timeout=2.2)
+        t.join(timeout=5.0)
 
         if _u32_app is not None:
             for hicon in list(self._hicon_cache.values()):

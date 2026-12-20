@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back virtual phone silhouette (cyan rim) -->
+    <path
+        android:fillColor="#163E59"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.2"
+        android:pathData="M34,27 L54,27 A5,5 0 0,1 59,32 L59,70 A5,5 0 0,1 54,75 L34,75 A5,5 0 0,1 29,70 L29,32 A5,5 0 0,1 34,27 Z" />
+
+    <!-- Front physical phone silhouette (deep slate + bright blue rim) -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#60A5FA"
+        android:strokeWidth="2.5"
+        android:pathData="M51,33 L73,33 A5,5 0 0,1 78,38 L78,76 A5,5 0 0,1 73,81 L51,81 A5,5 0 0,1 46,76 L46,38 A5,5 0 0,1 51,33 Z" />
+
+    <!-- Inner screen highlight on front phone -->
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M52,40 L72,40 A2.5,2.5 0 0,1 74.5,42.5 L74.5,71.5 A2.5,2.5 0 0,1 72,74 L52,74 A2.5,2.5 0 0,1 49.5,71.5 L49.5,42.5 A2.5,2.5 0 0,1 52,40 Z" />
+
+    <!-- Speaker & gesture bar -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M58,36.2 L66,36.2 A1,1 0 0,1 66,38 L58,38 A1,1 0 0,1 58,36.2 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M57.5,76.8 L66.5,76.8 A1,1 0 0,1 66.5,78.6 L57.5,78.6 A1,1 0 0,1 57.5,76.8 Z" />
+
+    <!-- Center Mirror Play Badge -->
+    <path
+        android:fillColor="#2563EB"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="1.6"
+        android:pathData="M46,55 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,51.6 L50.2,55 L44,58.4 Z" />
+
+    <!-- Green Ready Dot -->
+    <path
+        android:fillColor="#10B981"
+        android:strokeColor="#0F172A"
+        android:strokeWidth="1.8"
+        android:pathData="M75,34 m-4.8,0 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0" />
+</vector>

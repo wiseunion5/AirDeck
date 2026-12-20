@@ -187,9 +187,9 @@ AirDeck/
 ```powershell
 .\.venv\Scripts\pyinstaller.exe --noconfirm --clean AirDeck.spec
 ```
-Hasil biner akan keluar di `dist\AirDeck.exe`. Untuk distribusi portable, letakkan `AirDeck.exe` bersama folder `tools\` (`adb.exe`, `scrcpy.exe`, `scrcpy-server`, dan seluruh DLL bawaan `scrcpy`) dan skrip di `installer_scripts\`.
+Hasil biner akan keluar di `dist\AirDeck.exe`. Untuk distribusi installer portable, taruh `AirDeck.exe` beserta folder `tools\` (`adb.exe`, `scrcpy.exe`, `scrcpy-server`, dan seluruh DLL bawaan `scrcpy`) ke dalam subfolder `app_files\`, sejajar dengan skrip dari `installer_scripts\` (`01_Install_AirDeck_PC.bat` dan `02_Uninstall_AirDeck_PC.bat`).
 
-### 2. Build `AirDeck.apk` (Android Companion v2.3)
+### 2. Build `AirDeck.apk` (Android Companion v2.3.1)
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\android_companion\build_apk.ps1
 ```
