@@ -1,39 +1,219 @@
 ﻿# AirDeck — Virtual Android Controller (Windows + Android)
 
-**AirDeck** adalah aplikasi desktop Windows dan pendamping Android (v2.2) untuk mengoperasikan HP Android langsung dari laptop atau PC lewat **USB**, **Wi-Fi lokal**, dan **Tailscale** (beda Wi-Fi atau jaringan seluler), dengan pemantauan sangat ringan agar tidak membebani HP.
+**AirDeck** adalah aplikasi desktop Windows (`Python / CustomTkinter`) dan aplikasi pendamping Android (`Java / XML`, tanpa Gradle) untuk menampilkan dan mengoperasikan HP Android langsung dari laptop atau PC lewat **USB**, **Wi-Fi lokal**, dan **Tailscale** (beda Wi-Fi atau jaringan seluler 4G/5G).
 
-## Cara Pemasangan
+Dirancang agar **sangat ringan di HP** (pemantauan jaringan 0% CPU HP lewat kernel Windows dan polling notifikasi 2 tahap berbasis `cmd notification list`), aman untuk pemakaian harian, dan siap mendukung multi-HP.
 
-### 1. Pasang di Laptop / PC Windows
-1. Ekstrak seluruh isi file ZIP ini ke satu folder (klik kanan -> *Extract All*).
-2. Jalankan **`01_Install_AirDeck_PC.bat`**.
-3. Tunggu beberapa detik sampai pintasan **AirDeck** muncul di **Desktop** dan **Start Menu**, lalu aplikasi terbuka otomatis.
-   (Tidak perlu memasang Python, ADB, atau scrcpy secara terpisah. Jika Windows SmartScreen muncul saat pertama kali dibuka, pilih **More info -> Run anyway**.)
+---
 
-### 2. Persiapan & Pemasangan di HP Android
-1. Aktifkan **Opsi Pengembang (*Developer Options*)** di HP:
-   - Buka **Pengaturan -> Tentang Ponsel -> Informasi Perangkat Lunak**, lalu ketuk **Nomor Versi (*Build Number*)** sebanyak 7 kali.
-2. Buka **Pengaturan -> Opsi Pengembang**, lalu aktifkan **Proses debug USB (*USB Debugging*)** (untuk Xiaomi, Redmi, dan POCO, aktifkan juga **USB Debugging (Security Settings)**).
-3. Pasang **`03_Aplikasi_HP_Android\AirDeck_Android.apk`** di HP (bisa langsung dipasang dengan menyeret berkas `.apk` ke jendela mirror atau lewat tombol **Pasang APK** di AirDeck PC).
-4. Tambahkan ubin **Quick Settings "AirDeck"** di panel atas HP untuk akses cepat satu usap.
+## Daftar Isi
+1. [Fitur Lengkap](#fitur-lengkap)
+2. [Persyaratan Sistem & Alat yang Dibutuhkan](#persyaratan-sistem--alat-yang-dibutuhkan)
+3. [Struktur Proyek & Penjelasan File](#struktur-proyek--penjelasan-file)
+4. [Cara Menjalankan dari Source Code (PC Windows)](#cara-menjalankan-dari-source-code-pc-windows)
+5. [Cara Build Aplikasi Standalone (`AirDeck.exe` & `AirDeck.apk`)](#cara-build-aplikasi-standalone-airdeckexe--airdeckapk)
+6. [Persiapan & Cara Koneksi di HP Android](#persiapan--cara-koneksi-di-hp-android)
+7. [Pintasan Keyboard (Hotkeys)](#pintasan-keyboard-hotkeys)
+8. [Keamanan & Privasi](#keamanan--privasi)
+9. [Pemecahan Masalah (Troubleshooting)](#pemecahan-masalah-troubleshooting)
+10. [Catatan Khusus Pengguna iPhone (iOS)](#catatan-khusus-pengguna-iphone-ios)
 
-### 3. Hubungkan HP ke Laptop
-- **USB ke Wi-Fi otomatis**:
-  1. Pastikan HP dan laptop berada di jaringan Wi-Fi yang sama, lalu colok kabel USB dan ketuk **Izinkan** pada dialog di HP.
-  2. Jika opsi **Otomatis aktifkan Wi-Fi (port 5555)** di tab **USB** aktif, AirDeck langsung menyiapkan port `5555` dan menyambungkan Wi-Fi secara otomatis (termasuk setelah HP restart). Setelah siap, kabel USB boleh dicabut.
-- **Tanpa Kabel (Android 11+)**:
-  - Di HP buka **Opsi Pengembang -> Proses debug nirkabel -> Pasangkan dengan kode**, masukkan IP:Port serta kode 6 digit di tab **Pair**, lalu klik **Pindai** untuk langsung tersambung.
-- **Beda Wi-Fi atau Kuota 4G (Tailscale)**:
-  - Pasang **Tailscale** di HP dan PC menggunakan akun yang sama, buka tab **Tailscale** di AirDeck PC, lalu klik **Auto-Deteksi**.
+---
 
-## Ringkasan Fitur
-- **Mode Layar Mati, Virtual Display, dan Normal**: pada Mode **Layar Mati**, layar fisik HP padam sejak awal dan fitur menyalakan layar fisik dinonaktifkan sepenuhnya demi privasi dan hemat daya; mode **Virtual Display** membuka layar Android kedua dan otomatis menampilkan Daftar Aplikasi.
-- **Rotasi Jendela Otomatis (Portrait <-> Landscape)**: ukuran jendela mirror otomatis menyesuaikan ke proporsi Landscape ringkas saat HP diputar (lewat tombol Rotasi maupun rotasi otomatis aplikasi/video) dan kembali ke ukuran serta posisi Portrait semula tanpa perlu menarik tepi jendela manual.
-- **Kualitas Video Otomatis (Adaptif) & Ubah Langsung**: `USB` otomatis `HD Tajam`, `Wi-Fi`/`Tailscale` stabil di `Seimbang` tanpa bolak-balik restart ke `HD Tajam`, menurunkan kualitas otomatis bila jaringan benar-benar melambat atau frame drop beruntun, serta menjeda pencatatan kestabilan saat HP sedang didiamkan. Kualitas juga dapat diganti langsung saat HP aktif.
-- **Pindah Jalur Otomatis & Isolasi Multi-HP**: menggabungkan USB, Wi-Fi lokal, dan Tailscale dari satu HP fisik dengan prioritas `USB > Wi-Fi Lokal > Tailscale`, failover otomatis tanpa membajak HP lain, serta menampilkan jalur aktif, kualitas, latensi, dan timer rekaman (`REC mm:ss`) di judul jendela mirror.
-- **Ringan di HP**: notifikasi + Auto-Copy OTP memakai pengecekan 2 tahap berbasis `cmd notification list` (~80 ms) dengan interval adaptif dan proteksi agar tidak memutar ulang notifikasi lama.
-- **Drag-and-Drop & Transfer File Lengkap**: seret berkas dari Explorer langsung ke jendela Mirror atau dialog Transfer File (`.apk` otomatis terpasang, berkas lain masuk ke `/sdcard/Download`); dilengkapi ukuran & tanggal file, ambil banyak berkas sekaligus, buat folder baru, dan hapus berkas dengan proteksi folder sistem.
-- **Keamanan & Otomatisasi**: PIN terenkripsi Windows DPAPI + verifikasi Windows Hello 1x/sesi laptop (termasuk proteksi sebelum mengubah/menghapus PIN tersimpan), profil multi-HP, opsi **Auto-start Windows** ke System Tray, dan **AirDeck Android v2.2** dengan deteksi port 5555 akurat di Android 10–15, pemisahan Tailscale VPN vs CGNAT seluler, status DNS Pribadi live, bagikan IP, dan Quick Settings Tile.
+## Fitur Lengkap
 
-## Cara Menghapus Aplikasi (Uninstall)
-- Jalankan **`02_Uninstall_AirDeck_PC.bat`** (menutup seluruh proses termasuk `adb.exe`, menghapus entri Auto-start Windows, pintasan, dan folder aplikasi).
+### 1. Tiga Mode Tampilan
+- **Mode Layar Mati (`Layar Mati`)**: layar fisik HP langsung dipadamkan sejak awal sesi untuk privasi dan hemat baterai. Tombol nyalakan layar fisik disembunyikan dan diblokir otomatis selama mode ini aktif, diganti tombol **Padam** untuk memastikan panel tetap gelap.
+- **Mode Virtual Display (`Virtual Display`)**: membuka layar Android kedua yang terpisah khusus di jendela PC sehingga aplikasi di laptop berjalan mandiri tanpa mengganggu layar utama HP, lengkap dengan **Daftar Aplikasi** yang terbuka otomatis.
+- **Mode Normal (`Normal`)**: mirroring standar dengan layar fisik HP tetap menyala bersamaan, disertai tombol kontrol layar nyala/padam di panel samping.
+
+### 2. Kualitas Video Otomatis (Adaptif) & Ubah Langsung
+- Tersedia 4 tingkat kualitas:
+  - **HD Tajam** (`1600p / 8 Mbps / 60 fps`) — otomatis dipilih saat memakai kabel **USB**.
+  - **Seimbang** (`1024p / 4 Mbps / 60 fps`) — target stabil otomatis untuk **Wi-Fi lokal** dan **Tailscale** kencang (ditahan agar tidak bolak-balik restart ke HD Tajam).
+  - **Hemat** (`720p / 2 Mbps / 30 fps`) — otomatis turun jika jaringan melambat nyata.
+  - **Ultra Stabil** (`640p / 1 Mbps / 24 fps`) — menjaga aplikasi tetap responsif saat koneksi lemah.
+- **0% Beban CPU HP**: pengukuran latensi (RTT & jitter) memakai ICMP ping kernel Windows (`iphlpapi.IcmpSendEcho`), bukan proses di HP.
+- **Jeda Otomatis Saat Diam**: jika jendela mirror sedang tidak digunakan lebih dari 15 detik, pencatatan kestabilan otomatis dijeda agar kondisi diam tidak disangka jaringan membaik.
+- **Ubah Kualitas Langsung**: mengganti dropdown kualitas saat mirror aktif langsung diterapkan tanpa menutup jendela dan tanpa mengunci layar HP (ditunda otomatis bila sedang merekam layar).
+
+### 3. Rotasi Jendela Otomatis (`Portrait <-> Landscape`)
+- Membaca perubahan orientasi tekstur langsung dari `scrcpy` secara real-time (0 beban tambahan di HP), baik saat menekan tombol **Rotasi** maupun saat HP otomatis miring (YouTube layar penuh, game, dll.).
+- Saat masuk **Landscape**, jendela mirror otomatis menyesuaikan ke ukuran ringkas proporsional (`742x420` dp) dan bergeser aman agar tidak keluar layar monitor.
+- Saat kembali ke **Portrait**, jendela otomatis kembali persis ke ukuran dan posisi Portrait awal tanpa perlu menarik tepi jendela manual.
+
+### 4. Multi-Jalur Otomatis & Isolasi Multi-HP
+- Menggabungkan jalur **USB**, **Wi-Fi lokal**, dan **Tailscale** dari satu HP fisik menjadi satu entri perangkat dengan prioritas **`USB > Wi-Fi Lokal > Tailscale`**.
+- **Auto USB ke Wi-Fi (port 5555)**: saat kabel USB dicolok, AirDeck otomatis membersihkan soket offline, mengaktifkan port `5555` (jika belum aktif), dan menyambungkan Wi-Fi lokal sehingga kabel USB boleh langsung dicabut.
+- **Failover & Upgrade Otomatis**: jika kabel USB dicabut saat mirroring berjalan, AirDeck otomatis berpindah ke Wi-Fi lokal atau Tailscale tanpa mengunci HP dan tanpa membajak HP lain yang ikut tersambung.
+- Judul jendela mirror menampilkan merek & model HP, jalur aktif, kualitas, latensi, serta timer rekaman `[REC mm:ss]`, lengkap dengan ikon taskbar khusus sesuai merek HP.
+
+### 5. Produktivitas & Kendali Cepat
+- **Drag-and-Drop Native Windows**: seret berkas dari Windows Explorer langsung ke jendela Mirror atau dialog Transfer File (berkas `.apk` otomatis dipasang ke HP, berkas lain dikirim ke `/sdcard/Download`).
+- **Transfer File Lengkap**: menampilkan ukuran & tanggal berkas, navigasi folder (termasuk symlink `/sdcard/`), pencarian cepat, pilih banyak file sekaligus untuk diambil ke PC, buat folder baru, dan hapus berkas dengan proteksi folder sistem.
+- **Notifikasi & Auto-Copy OTP Ringan**: polling 2 tahap berbasis `cmd notification list` (~80 ms) dengan interval adaptif (8 detik saat aktif, 15 detik saat di tray) dan ekstraksi OTP berbasis batas kata (mendukung format `123-456`, menyaring nomor telepon dan nominal Rupiah).
+- **Alat Cepat Lainnya**: Rekam layar + audio HP ke `.mp4`, Tangkapan layar ke `.png`, Tempel clipboard PC ke HP, Buka URL dari PC langsung di browser HP, Daftar Aplikasi HP, kontrol Volume/Mute/Navigasi/Status Bar, Profil Multi-HP, System Tray, dan **Auto-start Windows (`--tray`)**.
+
+### 6. Companion Android v2.2 (`android_companion/`)
+- Ringan, tanpa layanan latar belakang yang menguras baterai, dibangun dengan Java murni + XML (tanpa Gradle bloat).
+- Menampilkan status **Opsi Pengembang** (*Siap Mirror ke PC* vs *Mode Aman M-Banking*), status **USB Debugging**, status **Port 5555 / Wireless Debugging** (deteksi TCP loopback `127.0.0.1:5555` di thread latar agar akurat di Android 10–15), baterai, dan **DNS Pribadi**.
+- Deteksi IP **Wi-Fi lokal** dan **Tailscale VPN** secara akurat via `ConnectivityManager` (`TRANSPORT_VPN` vs `TRANSPORT_WIFI`, tidak terkecoh CGNAT operator seluler), dengan tombol **Salin** dan **Bagikan IP**.
+- **Quick Settings Tile "AirDeck"** pasif di panel atas Android (mendukung `unlockAndRun` dan Android 14+ `PendingIntent`).
+
+---
+
+## Persyaratan Sistem & Alat yang Dibutuhkan
+
+### Untuk Menjalankan di Laptop / PC Windows
+| Komponen | Kebutuhan | Keterangan |
+| :--- | :--- | :--- |
+| Sistem Operasi | Windows 10 / 11 (64-bit) | Menggunakan Win32 API (`DPAPI`, `ComCtl32`, `iphlpapi`) |
+| Python | Python 3.11 – 3.13 | Wajib bila menjalankan atau build dari source code |
+| Dependensi Python | Lihat `requirements.txt` | `customtkinter`, `Pillow`, `pystray`, `pyinstaller` |
+| ADB (`adb.exe`) | Android Platform-Tools | Taruh di folder `tools/`, pasang lewat WinGet, atau masukkan ke `PATH` |
+| scrcpy (`scrcpy.exe`) | Genymobile `scrcpy` 3.x / 5.x | Taruh di folder `tools/` (beserta `scrcpy-server` & DLL) atau pasang lewat WinGet |
+| Tailscale *(opsional)* | Tailscale for Windows & Android | Hanya dibutuhkan untuk koneksi beda Wi-Fi atau jaringan seluler 4G/5G |
+
+> **Cara cepat pasang ADB & scrcpy lewat WinGet (PowerShell)**:
+> ```powershell
+> winget install Google.PlatformTools
+> winget install Genymobile.scrcpy
+> ```
+> AirDeck otomatis mendeteksi `adb.exe` dan `scrcpy.exe` dari: (1) folder lokal `tools/`, (2) `PATH` sistem, dan (3) folder instalasi WinGet.
+
+### Untuk Build Ulang Companion Android (`AirDeck.apk`)
+| Komponen | Kebutuhan |
+| :--- | :--- |
+| Java JDK | JDK 17 (misalnya Microsoft OpenJDK 17 atau set `JAVA_HOME`) |
+| Android SDK | `platforms\android-34` dan `build-tools\34.0.0` di `%LOCALAPPDATA%\Android\Sdk` |
+
+### Untuk HP Android
+- Minimal **Android 8.0 (API 26)**; disarankan **Android 11+** untuk fitur Wireless Debugging (tanpa kabel) dan polling notifikasi 2 tahap super ringan.
+
+---
+
+## Struktur Proyek & Penjelasan File
+
+```text
+AirDeck/
+├── app.py                     # Aplikasi utama desktop PC (UI CustomTkinter, Mirror, Rail, Dialog, Tray)
+├── adb_manager.py             # Engine backend ADB & scrcpy (koneksi, adaptif, OTP, file transfer, VD)
+├── ui_icons.py                # Generator 47 ikon vektor line-art (4x supersampled HiDPI, tanpa file eksternal)
+├── win_drop.py                # Drag-and-drop berkas native Windows (ComCtl32 SetWindowSubclass + UIPI)
+├── win_security.py            # Enkripsi Windows DPAPI, sesi volatile per-boot, Windows Hello, Auto-start
+├── brand_icons.py             # Generator ikon taskbar otomatis berdasarkan merek HP (Samsung, Xiaomi, dll.)
+├── make_icon.py               # Skrip pembuat ikon aplikasi assets/airdeck.ico & assets/airdeck.png
+├── AirDeck.spec               # Konfigurasi PyInstaller untuk build AirDeck.exe (--onefile --windowed)
+├── requirements.txt           # Daftar library Python yang dibutuhkan
+├── assets/
+│   ├── airdeck.ico            # Ikon Windows aplikasi AirDeck
+│   └── airdeck.png            # Logo PNG aplikasi AirDeck
+├── android_companion/         # Source code aplikasi pendamping Android v2.2
+│   ├── AndroidManifest.xml    # Manifest izin, MainActivity, dan AirDeckTileService
+│   ├── build_apk.ps1          # Skrip PowerShell compile, dex (d8), zipalign, dan sign APK
+│   ├── src/com/kloninghp/companion/
+│   │   ├── MainActivity.java        # Layar utama status debug, deteksi IP Wi-Fi/Tailscale, port 5555, DNS
+│   │   └── AirDeckTileService.java  # Quick Settings Tile pasif di panel atas Android
+│   └── res/                   # Layout activity_main.xml, 21 vector/ripple drawable, ikon mipmap
+├── installer_scripts/
+│   ├── 01_Install_AirDeck_PC.bat    # Installer PC (salin ke %LOCALAPPDATA%\AirDeck + pintasan)
+│   └── 02_Uninstall_AirDeck_PC.bat  # Uninstaller bersih (tutup proses + hapus Auto-start & pintasan)
+├── .gitignore                 # Mengecualikan config pribadi, keystore, .venv, media, dan biner hasil build
+├── .gitattributes             # Normalisasi akhir baris (CRLF untuk .bat, LF untuk source code)
+└── README.md                  # Dokumentasi lengkap proyek
+```
+
+---
+
+## Cara Menjalankan dari Source Code (PC Windows)
+
+1. **Clone repository ini**:
+   ```powershell
+   git clone https://github.com/wiseunion5/AirDeck.git
+   cd AirDeck
+   ```
+2. **Buat virtual environment & pasang dependensi Python**:
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\pip.exe install -r requirements.txt
+   ```
+3. **Pastikan `adb.exe` dan `scrcpy.exe` sudah terpasang** (via WinGet, `PATH`, atau salin ke folder `tools/` di dalam folder proyek).
+4. **Jalankan aplikasi**:
+   ```powershell
+   .\.venv\Scripts\python.exe app.py
+   ```
+   *(Tambahkan `--tray` untuk langsung berjalan di System Tray: `.\.venv\Scripts\python.exe app.py --tray`.)*
+
+---
+
+## Cara Build Aplikasi Standalone (`AirDeck.exe` & `AirDeck.apk`)
+
+### 1. Build `AirDeck.exe` (Windows)
+```powershell
+.\.venv\Scripts\pyinstaller.exe --noconfirm --clean AirDeck.spec
+```
+Hasil biner akan keluar di `dist\AirDeck.exe`. Untuk distribusi portable, letakkan `AirDeck.exe` bersama folder `tools\` (`adb.exe`, `scrcpy.exe`, `scrcpy-server`, dan seluruh DLL bawaan `scrcpy`) dan skrip di `installer_scripts\`.
+
+### 2. Build `AirDeck.apk` (Android Companion v2.2)
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\android_companion\build_apk.ps1
+```
+Skrip otomatis mengompilasi resource (`aapt2`), Java (`javac`), DEX (`d8 --min-api 26 --release`), `zipalign`, membuat debug keystore lokal jika belum ada, lalu menandatangani dan memverifikasi `android_companion\AirDeck.apk`.
+
+---
+
+## Persiapan & Cara Koneksi di HP Android
+
+1. **Aktifkan Opsi Pengembang (*Developer Options*)**:
+   - Buka **Pengaturan -> Tentang Ponsel -> Informasi Perangkat Lunak**, ketuk **Nomor Versi (*Build Number*)** 7 kali.
+2. **Aktifkan USB Debugging**:
+   - Buka **Pengaturan -> Opsi Pengembang** -> nyalakan **Proses debug USB (*USB Debugging*)**.
+   - Khusus **Xiaomi / Redmi / POCO**: aktifkan juga **USB Debugging (Security Settings)** agar input klik/ketik dan rotasi berjalan penuh.
+3. **Pasang Companion Android *(disarankan)***:
+   - Pasang `AirDeck.apk` di HP (lewat tombol **Pasang APK** atau seret file `.apk` ke jendela mirror).
+   - Tambahkan ubin **Quick Settings "AirDeck"** di panel atas HP untuk akses cepat.
+4. **Pilih jalur koneksi**:
+   - **USB (otomatis menyiapkan Wi-Fi)**: pastikan HP dan PC di Wi-Fi yang sama, colok USB, ketuk **Izinkan** di HP. Dengan opsi *Otomatis aktifkan Wi-Fi (port 5555)* aktif di tab **USB**, port `5555` dan Wi-Fi tersambung otomatis sehingga kabel USB boleh dicabut.
+   - **Wi-Fi Tanpa Kabel (Android 11+)**: buka **Opsi Pengembang -> Proses debug nirkabel -> Pasangkan dengan kode**, masukkan IP:Port & kode 6 digit di tab **Pair**, lalu klik **Pindai** untuk langsung tersambung.
+   - **Beda Wi-Fi / 4G (Tailscale)**: pasang **Tailscale** di HP dan PC dengan akun yang sama, nyalakan VPN, buka tab **Tailscale** di AirDeck PC, lalu klik **Auto-Deteksi**.
+
+---
+
+## Pintasan Keyboard (Hotkeys)
+
+| Pintasan | Fungsi |
+| :--- | :--- |
+| `Ctrl + M` | Mulai / Hentikan HP Virtual (Mirroring) |
+| `Ctrl + U` | Buka kunci layar HP (Unlock PIN Sesi) |
+| `Ctrl + R` | Muat ulang daftar perangkat |
+| `Ctrl + S` | Ambil tangkapan layar ke folder `screenshots\` |
+| `Ctrl + F` | Buka dialog Transfer File HP - PC |
+| `Ctrl + L` | Buka URL / tautan di browser HP |
+
+---
+
+## Keamanan & Privasi
+
+- **Enkripsi PIN Windows DPAPI**: PIN lockscreen HP tidak pernah disimpan dalam teks polos; disimpan terenkripsi terikat akun Windows lokal (`CryptProtectData`).
+- **Sesi Volatile Per-Boot**: status verifikasi Windows Hello / PIN disimpan di Windows Registry `REG_OPTION_VOLATILE` (hanya di RAM, otomatis hilang begitu laptop dimatikan/restart).
+- **Proteksi Ubah/Hapus PIN & Akses OTP**: mengubah atau menghapus PIN tersimpan maupun mengaktifkan penerusan Notifikasi & Auto-Copy OTP mewajibkan verifikasi sesi terlebih dahulu.
+- **Data Pribadi Terisolasi**: `.gitignore` mengecualikan `config.json`, `*.jks`, `screenshots/`, `recordings/`, `downloads/`, dan log lokal agar tidak pernah ikut terunggah ke Git.
+
+---
+
+## Pemecahan Masalah (Troubleshooting)
+
+- **Perangkat berstatus `unauthorized` / "Cek izin di HP"**: buka kunci layar HP, cabut lalu colok ulang USB (atau matikan/nyalakan Wireless Debugging), lalu centang *Selalu izinkan dari komputer ini* dan ketuk **Izinkan**.
+- **Setelah HP restart, Wi-Fi port 5555 tidak tersambung**: Android mereset port TCP/IP 5555 setiap kali HP restart. Colok kabel USB 3 detik (Auto Wi-Fi akan mengaktifkan port 5555 lagi secara otomatis) atau aktifkan **Wireless Debugging** lalu klik **Pindai**.
+- **Tailscale aktif tetapi tidak bisa terhubung**: buka **Pengaturan -> Koneksi -> DNS Pribadi** di HP dan ubah ke **Otomatis** (mode hostname manual dapat mengganggu resolusi Tailscale). Jika ingin DNS Cloudflare `1.1.1.1`, atur dari Tailscale Admin Console.
+- **Aplikasi M-Banking meminta Opsi Pengembang dimatikan**: ketuk ubin Quick Settings **AirDeck** di HP -> ketuk **Buka Opsi Pengembang** -> matikan sementara saat memakai M-Banking, lalu nyalakan lagi saat ingin tersambung ke PC.
+
+---
+
+## Catatan Khusus Pengguna iPhone (iOS)
+
+AirDeck memanfaatkan protokol **ADB (Android Debug Bridge)** dan **scrcpy**, sehingga **hanya dapat mengendalikan perangkat Android** dan tidak dapat langsung melakukan mirroring atau kontrol sentuh ke **iPhone (iOS)**.
+
+Alternatif resmi bagi pengguna iPhone:
+- **Tampilkan layar iPhone di Windows (tanpa kendali klik)**: gunakan penerima protokol **AirPlay** seperti [UxPlay](https://github.com/FDH2/UxPlay) (open-source).
+- **Mirroring + kontrol penuh iPhone dari laptop**: tersedia resmi dari Apple melalui fitur **iPhone Mirroring** di **macOS Sequoia (15+)**.
