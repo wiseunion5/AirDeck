@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Unduh Rilis Siap Pakai (GitHub Releases)
+    url: https://github.com/wiseunion5/AirDeck/releases
+    about: Unduh AirDeck_Release.zip dan AirDeck.apk versi terbaru tanpa build manual.
+  - name: Panduan & Pemecahan Masalah (README)
+    url: https://github.com/wiseunion5/AirDeck#pemecahan-masalah-troubleshooting
+    about: Cek solusi cepat untuk perangkat unauthorized, port 5555, DNS Pribadi, dan M-Banking.

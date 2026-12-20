@@ -1,0 +1,39 @@
+name: Usulan Fitur
+description: Usulkan fitur baru atau penyempurnaan untuk AirDeck PC maupun Android
+title: "[Fitur]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target Fitur
+      options:
+        - Aplikasi PC Windows
+        - Companion Android
+        - Keduanya (PC + Android)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah atau Kebutuhan
+      description: Jelaskan kendala harian yang ingin diselesaikan dengan fitur ini.
+      placeholder: "Saat memakai AirDeck untuk ..., saya butuh ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Usulan Solusi
+      description: Gambarkan cara kerja fitur yang diharapkan (prioritas utama AirDeck adalah tetap ringan di HP).
+      placeholder: "Tambahkan tombol / opsi ... yang bekerja dengan ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Catatan Tambahan (Opsional)
+      placeholder: "Referensi, contoh tampilan, atau pertimbangan lain."

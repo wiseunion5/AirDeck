@@ -7,8 +7,8 @@ on:
     branches: [ main ]
 
 jobs:
-  verify:
-    name: Test (${{ matrix.os }})
+  verify-pc:
+    name: PC Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -34,3 +34,56 @@ jobs:
 
       - name: Run portable core unit tests
         run: python -m unittest discover -s tests -v
+
+  verify-android:
+    name: Build Android Companion (API 34)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Compile, link, and dex Android Companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK"/build-tools/34.* 2>/dev/null | sort -V | tail -n 1 || true)"
+          ANDROID_JAR="$SDK/platforms/android-34/android.jar"
+
+          if [ -z "$BT_DIR" ] || [ ! -f "$ANDROID_JAR" ]; then
+            SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "build-tools;34.0.0" "platforms;android-34"
+            BT_DIR="$SDK/build-tools/34.0.0"
+          fi
+
+          ROOT="$PWD/android_companion"
+          BUILD="$(mktemp -d)"
+          mkdir -p "$BUILD/gen" "$BUILD/obj" "$BUILD/res_flat" "$BUILD/dex"
+
+          "$BT_DIR/aapt2" compile --dir "$ROOT/res" -o "$BUILD/res_flat/res.zip"
+          "$BT_DIR/aapt2" link \
+            -o "$BUILD/airdeck_unaligned.apk" \
+            -I "$ANDROID_JAR" \
+            --manifest "$ROOT/AndroidManifest.xml" \
+            --java "$BUILD/gen" \
+            -R "$BUILD/res_flat/res.zip" \
+            --auto-add-overlay
+
+          mapfile -t JAVA_FILES < <(find "$BUILD/gen" "$ROOT/src" -name '*.java')
+          javac -encoding UTF-8 -source 11 -target 11 -classpath "$ANDROID_JAR" -d "$BUILD/obj" "${JAVA_FILES[@]}"
+
+          mapfile -t CLASS_FILES < <(find "$BUILD/obj" -name '*.class')
+          "$BT_DIR/d8" --min-api 26 --release --lib "$ANDROID_JAR" --output "$BUILD/dex" "${CLASS_FILES[@]}"
+
+          jar uf "$BUILD/airdeck_unaligned.apk" -C "$BUILD/dex" classes.dex
+          "$BT_DIR/zipalign" -f 4 "$BUILD/airdeck_unaligned.apk" "$BUILD/airdeck_aligned.apk"
+          ls -lh "$BUILD/airdeck_aligned.apk"
+          rm -rf "$BUILD"

@@ -1,0 +1,79 @@
+name: Laporan Bug
+description: Laporkan error, crash, atau perilaku tidak normal di AirDeck PC maupun Android
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Terima kasih sudah melaporkan masalah di AirDeck!
+        Pastikan **tidak** mencantumkan PIN, serial HP asli, atau alamat IP pribadi di laporan ini.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Bagian yang Bermasalah
+      options:
+        - Aplikasi PC Windows (AirDeck.exe / app.py)
+        - Companion Android (AirDeck.apk)
+        - Keduanya (PC + Android)
+        - Installer / Build
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versi AirDeck
+      placeholder: "Contoh: v2.3"
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Sistem Operasi & Perangkat
+      description: Sebutkan versi Windows dan versi Android (tanpa serial/IP pribadi).
+      placeholder: "Contoh: Windows 11 24H2 | Android 13 (Samsung)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Jalur Koneksi
+      options:
+        - Kabel USB
+        - Wi-Fi Lokal
+        - Tailscale (beda Wi-Fi / 4G / 5G)
+        - Tidak berhubungan dengan koneksi
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Jelaskan Masalahnya
+      description: Apa yang terjadi dan apa yang seharusnya terjadi?
+      placeholder: "Ceritakan kronologi singkat masalah yang dialami..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Langkah Reproduksi
+      placeholder: |
+        1. Buka AirDeck dengan mode ...
+        2. Sambungkan lewat ...
+        3. Klik tombol ...
+        4. Masalah muncul berupa ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Cuplikan Log Aktivitas (Opsional)
+      description: Sensor alamat IP atau serial HP sebelum menempel log.
+      render: text

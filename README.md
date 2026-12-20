@@ -8,9 +8,22 @@
 
 Dirancang agar **sangat ringan di HP** (pemantauan jaringan 0% CPU HP lewat kernel Windows dan polling notifikasi 2 tahap berbasis `cmd notification list`), aman untuk pemakaian harian, dan siap mendukung multi-HP.
 
-![Tampilan AirDeck v2.3 di Windows](docs/preview_pc.png)
+<table>
+  <tr>
+    <td width="72%" valign="top">
+      <img src="docs/preview_pc.png" alt="Tampilan AirDeck v2.3 di Windows" />
+    </td>
+    <td width="28%" valign="top">
+      <img src="docs/preview_android.png" alt="Tampilan Companion Android AirDeck v2.3" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Aplikasi Desktop Windows</b> (<code>AirDeck.exe</code>)</sub></td>
+    <td align="center"><sub><b>Companion Android</b> (<code>AirDeck.apk</code>)</sub></td>
+  </tr>
+</table>
 
-> **Ingin langsung pakai tanpa repot pasang Python?** Unduh paket siap pakai (`AirDeck_Release.zip` dan `AirDeck.apk`) di halaman [**GitHub Releases**](https://github.com/wiseunion5/AirDeck/releases).
+> **Ingin langsung pakai tanpa repot pasang Python?** Unduh paket siap pakai (`AirDeck_Release.zip` dan `AirDeck.apk`) di halaman [**GitHub Releases**](https://github.com/wiseunion5/AirDeck/releases). Lihat riwayat versi lengkap di [**CHANGELOG.md**](CHANGELOG.md).
 
 ---
 
@@ -120,11 +133,14 @@ AirDeck/
 │   ├── airdeck.ico            # Ikon Windows aplikasi AirDeck
 │   └── airdeck.png            # Logo PNG aplikasi AirDeck
 ├── docs/
-│   └── preview_pc.png         # Tangkapan layar pratinjau aplikasi desktop AirDeck v2.3
+│   ├── preview_pc.png         # Tangkapan layar pratinjau aplikasi desktop AirDeck v2.3
+│   ├── preview_android.png    # Pratinjau tampilan Companion Android AirDeck v2.3
+│   └── social_preview.png     # Banner Social Preview GitHub (1280x640)
 ├── tests/
 │   └── test_core.py           # Unit test lintas platform (Windows & Linux CI) untuk logika inti AirDeck
-├── .github/workflows/
-│   └── ci.yml                 # Alur GitHub Actions CI (compile check + unit test otomatis tiap push/PR)
+├── .github/
+│   ├── workflows/ci.yml       # Alur GitHub Actions CI (PC Windows/Linux + validasi build Android)
+│   └── ISSUE_TEMPLATE/        # Template laporan bug dan usulan fitur
 ├── android_companion/         # Source code aplikasi pendamping Android v2.3
 │   ├── AndroidManifest.xml    # Manifest izin, MainActivity, dan AirDeckTileService
 │   ├── build_apk.ps1          # Skrip PowerShell compile, dex (d8), zipalign, dan sign APK
@@ -135,6 +151,7 @@ AirDeck/
 ├── installer_scripts/
 │   ├── 01_Install_AirDeck_PC.bat    # Installer PC (salin ke %LOCALAPPDATA%\AirDeck + pintasan)
 │   └── 02_Uninstall_AirDeck_PC.bat  # Uninstaller bersih (tutup proses + hapus Auto-start & pintasan)
+├── CHANGELOG.md               # Riwayat perubahan tiap versi
 ├── LICENSE                    # Lisensi MIT
 ├── .gitignore                 # Mengecualikan config pribadi, keystore, .venv, media, dan biner hasil build
 ├── .gitattributes             # Normalisasi akhir baris (CRLF untuk .bat, LF untuk source code)
@@ -186,7 +203,7 @@ Jalankan rangkaian unit test lintas platform tanpa memerlukan perangkat ADB:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-Pengujian ini juga dijalankan otomatis di GitHub Actions (`.github/workflows/ci.yml`) pada `ubuntu-latest` dan `windows-latest` di setiap push atau Pull Request ke branch `main`.
+Pengujian ini juga dijalankan otomatis di GitHub Actions (`.github/workflows/ci.yml`) pada `ubuntu-latest` dan `windows-latest`, bersama validasi kompilasi penuh Companion Android (`aapt2`, `javac`, `d8`, `zipalign`) di setiap push atau Pull Request ke branch `main`.
 
 ---
 
