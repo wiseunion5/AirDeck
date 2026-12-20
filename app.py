@@ -1504,7 +1504,7 @@ class KloningHpApp(ctk.CTk):
             border_color=T["border_strong"],
             text_color=T["text_primary"],
             font=self._font(12, mono=True),
-            placeholder_text="192.168.1.100:5555",
+            placeholder_text="192.168.x.x:5555",
         )
         if self.cfg.get("last_wifi_address"):
             self.entry_wifi_addr.insert(0, self.cfg["last_wifi_address"])
@@ -1553,7 +1553,7 @@ class KloningHpApp(ctk.CTk):
             fg_color=T["bg_input"],
             border_color=T["border_strong"],
             font=self._font(12, mono=True),
-            placeholder_text="192.168.1.100:41234",
+            placeholder_text="192.168.x.x:41234",
         )
         self.entry_pair_addr.grid(row=1, column=0, padx=12, pady=(0, 8), sticky="ew")
 
@@ -3682,7 +3682,7 @@ class KloningHpApp(ctk.CTk):
         e_name.pack(fill="x", padx=14, pady=(0, 8))
 
         ctk.CTkLabel(card, text="IP Wi-Fi Lokal (opsional)", font=self._font(11, "bold"), text_color=T["text_secondary"], anchor="w").pack(fill="x", padx=14, pady=(0, 3))
-        e_wifi = ctk.CTkEntry(card, height=32, corner_radius=8, fg_color=T["bg_input"], border_color=T["border_strong"], font=self._font(12, mono=True), placeholder_text="192.168.1.100:5555")
+        e_wifi = ctk.CTkEntry(card, height=32, corner_radius=8, fg_color=T["bg_input"], border_color=T["border_strong"], font=self._font(12, mono=True), placeholder_text="192.168.x.x:5555")
         if default_wifi:
             e_wifi.insert(0, default_wifi)
         e_wifi.pack(fill="x", padx=14, pady=(0, 8))

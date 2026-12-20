@@ -303,7 +303,7 @@ def evaluate_adaptive_quality(
     return "hold"
 
 VIRTUAL_DISPLAY_PRESETS = {
-    "720x1600/300": "720x1600 (Ukuran HP A22)",
+    "720x1600/300": "720x1600 (HD+ Portrait)",
     "1080x1920/420": "1080x1920 (Full HD)",
     "1280x720/200": "1280x720 (Mode Landscape / Desktop)",
 }

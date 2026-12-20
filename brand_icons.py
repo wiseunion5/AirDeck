@@ -148,7 +148,7 @@ def format_friendly_device_name(
         return f"{brand_label} {mkt}"
 
     if brand_key == "samsung" and mdl:
-        # SM-A225F -> Samsung Galaxy A22 | SM-S918B -> Samsung Galaxy S23 (pola umum SM-A/M/F/S/N/Z)
+        # SM-A556E -> Samsung Galaxy A55 | SM-S918B -> Samsung Galaxy S23 (pola umum SM-A/M/F/S/N/Z)
         m_series = re.match(r"^SM[-\s]?([AMF])(\d{2})\d[A-Z0-9]*$", mdl, flags=re.I)
         if m_series:
             return f"Samsung Galaxy {m_series.group(1).upper()}{m_series.group(2)}"

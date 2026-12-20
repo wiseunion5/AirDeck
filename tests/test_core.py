@@ -74,7 +74,7 @@ class TestNetworkAndDeviceLogic(unittest.TestCase):
         self.assertTrue(am.is_tailscale_serial("100.127.255.254:5555"))
         self.assertFalse(am.is_tailscale_serial("100.63.255.254:5555"))
         self.assertFalse(am.is_tailscale_serial("100.128.0.1:5555"))
-        self.assertFalse(am.is_tailscale_serial("192.168.1.100:5555"))
+        self.assertFalse(am.is_tailscale_serial("192.0.2.10:5555"))
         self.assertFalse(am.is_tailscale_serial("RF8N123456A"))
 
     def test_pick_initial_quality(self) -> None:
@@ -112,17 +112,17 @@ class TestNetworkAndDeviceLogic(unittest.TestCase):
     def test_group_devices_prefers_usb_over_wifi_and_tailscale(self) -> None:
         mgr = am.AdbScrcpyManager()
         raw = [
-            am.DeviceInfo(serial="100.70.1.5:5555", state="device", model="Galaxy A22", connection_type="Tailscale", hw_id="HW1"),
-            am.DeviceInfo(serial="192.168.1.50:5555", state="device", model="Galaxy A22", connection_type="Wi-Fi", hw_id="HW1"),
-            am.DeviceInfo(serial="USB12345", state="device", model="Galaxy A22", connection_type="USB", hw_id="HW1"),
-            am.DeviceInfo(serial="192.168.1.60:5555", state="device", model="Pixel 8", connection_type="Wi-Fi", hw_id="HW2"),
+            am.DeviceInfo(serial="100.64.0.5:5555", state="device", model="Android Phone", connection_type="Tailscale", hw_id="HW1"),
+            am.DeviceInfo(serial="192.0.2.50:5555", state="device", model="Android Phone", connection_type="Wi-Fi", hw_id="HW1"),
+            am.DeviceInfo(serial="USB12345", state="device", model="Android Phone", connection_type="USB", hw_id="HW1"),
+            am.DeviceInfo(serial="192.0.2.60:5555", state="device", model="Pixel 8", connection_type="Wi-Fi", hw_id="HW2"),
         ]
         grouped = mgr.group_devices(raw)
         self.assertEqual(len(grouped), 2)
-        a22 = next(d for d in grouped if d.hw_id == "HW1")
-        self.assertEqual(a22.serial, "USB12345")
-        self.assertEqual(a22.connection_type, "USB")
-        self.assertEqual(a22.available_transports, ("USB", "Wi-Fi", "Tailscale"))
+        dev1 = next(d for d in grouped if d.hw_id == "HW1")
+        self.assertEqual(dev1.serial, "USB12345")
+        self.assertEqual(dev1.connection_type, "USB")
+        self.assertEqual(dev1.available_transports, ("USB", "Wi-Fi", "Tailscale"))
 
 
 class TestOtpAndNotificationParsing(unittest.TestCase):
@@ -181,7 +181,7 @@ class TestPathSafetyAndDisplayDetection(unittest.TestCase):
 
 class TestBrandIconsAndUiIcons(unittest.TestCase):
     def test_brand_detection_word_boundaries(self) -> None:
-        self.assertEqual(brand_icons.detect_brand_key(brand="Samsung", model="SM-A225F"), "samsung")
+        self.assertEqual(brand_icons.detect_brand_key(brand="Samsung", model="SM-S918B"), "samsung")
         self.assertEqual(brand_icons.detect_brand_key(brand="ASUS", model="ROG Phone 8"), "rog")
         # Word-boundary guard: 'Program' / 'Satellite' must not match 'rog' or 'itel'
         self.assertEqual(brand_icons.detect_brand_key(brand="Generic", model="Program Phone"), "android")
