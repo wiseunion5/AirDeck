@@ -1,0 +1,32 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Private local data, credentials, keys & logs
+config.json
+ingat.md
+scrcpy_last.log
+*.jks
+*.keystore
+*.idsig
+
+# Local user media & compiled release artifacts
+screenshots/
+recordings/
+downloads/
+Share_AirDeck/
+AirDeck.exe
+android_companion/build/
+android_companion/*.apk
+
+# Legacy local helper scripts & draft icon previews
+KLONING_HP.bat
+KLONING_HP.vbs
+assets/icon_opt_*.png
+assets/airdeck_icon_preview.png
+assets/airdeck_v2.ico
+assets/kloning_hp.*
